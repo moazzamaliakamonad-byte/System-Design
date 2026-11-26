@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Queues and Streams | System Design Notes</title>
+<meta name="description" content="Queues vs pub/sub vs logs, Kafka's partitions and consumer groups, at-most-once vs at-least-once vs effectively-once delivery, the dual-write problem and the outbox pattern, dead-letter queues and sagas. With consumer-lag and delivery simulators.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  #lag-chart .lag { fill: none; stroke: var(--amber); stroke-width: 2.2; }
+  #lag-chart .lagarea { fill: var(--amber-soft); }
+  #lag-chart .grid-l { stroke: var(--rule); }
+  #lag-chart .crash { stroke: var(--red); stroke-dasharray: 3 3; }
+  #lag-chart .lim { stroke: var(--red); stroke-width: 1.4; stroke-dasharray: 6 4; }
+  .parts { display: grid; gap: 6px; margin-top: 14px; }
+  .part-row { display: grid; grid-template-columns: 90px minmax(0,1fr) 110px; gap: 10px; align-items: center; font: .78rem var(--mono); color: var(--muted); }
+  .part-cells { display: flex; gap: 2px; height: 18px; }
+  .part-cells i { flex: 1; background: var(--teal-soft); border: 1px solid var(--teal); border-radius: 2px; }
+  .part-cells i.unread { background: var(--amber-soft); border-color: var(--amber); }
+  .ds-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .ds-steps li { margin: 0; padding: 10px 12px; border-radius: var(--r); border: 1px solid var(--rule); background: var(--surface); display: flex; justify-content: space-between; gap: 10px; font-size: .92rem; }
+  .ds-steps li b { font-family: var(--mono); font-size: .8rem; color: var(--muted); }
+  .ds-steps li.hit { border-color: var(--red); background: var(--red-soft); }
+  .ds-out { margin-top: 12px; padding: 12px 14px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--rule); font-size: .95rem; min-height: 3em; }
+</style>
+</head>
+<body data-page="queues-streams">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Messaging</a> / Lesson 12</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">12</div>
+  <div>
+    <p class="lesson-kicker">Messaging, lesson 12 of 18</p>
+    <h1>Queues and streams</h1>
+    <p class="lesson-dek">Putting a queue between two parts of a system lets each one run at its own pace and fail on its own schedule. It also turns "did this happen?" into a surprisingly deep question, with three possible answers: never, once, or more than once.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Builds on <a href="../databases/3-replication-and-sharding.html">replication and sharding</a></li>
+      <li>You'll leave able to design an event pipeline that neither loses nor double-sends</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">Nine seconds to book</a></li>
+        <li><a href="#why">Why put a queue in the middle</a></li>
+        <li><a href="#kinds">Queues, pub/sub and logs</a></li>
+        <li><a href="#kafka">Partitions and consumer groups</a></li>
+        <li><a href="#lagsim">Simulator: consumer lag</a></li>
+        <li><a href="#delivery">Delivery guarantees</a></li>
+        <li><a href="#dssim">Simulator: crash the consumer</a></li>
+        <li><a href="#outbox">The dual write and the outbox</a></li>
+        <li><a href="#failure">Poison messages and sagas</a></li>
+        <li><a href="#incident">Incident: AWS Kinesis, 2020</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>Nine seconds to book</h2>
+      <p class="lede">Booking a cook-along does five things inside one HTTP request: charge the card, save the booking, send a confirmation email, notify the chef, and record an analytics event. All five must finish before the user sees "You're in".</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#incidents</span><span class="when">Tuesday, 12:10</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>12:10</time></div><div class="say">WARN POST /bookings p50 9.2s. Email provider API p50 8.7s</div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>12:12</time></div><div class="say"><p>people are tapping Book twice because nothing happens. a few got charged twice</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>12:14</time></div><div class="say"><p>The booking itself takes 80 ms. We're making people wait on an email company. Sending the email doesn't need to happen before we say yes.</p></div></div>
+          <div class="chat-note">a week later</div>
+          <div class="msg" data-who="user"><span class="av">U</span><div class="who">user, via support <time>09:02</time></div><div class="say"><p>Why did I get four confirmation emails for one booking?</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>09:20</time></div><div class="say"><p>The email worker crashed three times last night after sending but before acknowledging the message. Each restart sent it again. Also, two bookings from Sunday never got an email at all. Different bug.</p></div></div>
+        </div>
+      </div>
+      <p>The first fix (move slow work out of the request) is lesson 0 material. The two bugs after it are what this lesson is about: messages delivered more than once, and messages that never got sent in the first place. Both are normal, and both have standard cures.</p>
+    </section>
+
+    <section id="why">
+      <h2>Why put a queue in the middle</h2>
+      <div class="grid-3">
+        <div class="panel" data-tone="teal"><h4>Decoupling in time</h4><p>The booking service answers in 80 ms; the email goes out whenever the email worker gets to it. The user waits for the part that matters.</p></div>
+        <div class="panel" data-tone="amber"><h4>Absorbing bursts</h4><p>5,000 bookings when a famous chef announces a class? The queue holds them; workers drain them at a steady rate. No one gets a 503.</p></div>
+        <div class="panel" data-tone="green"><h4>Failure isolation</h4><p>If the email provider is down for an hour, emails wait in the queue. Bookings keep working. Before, an email outage was a booking outage.</p></div>
+      </div>
+      <p>The price: the system becomes eventually consistent (the email arrives "soon", not "now"), you must monitor how far behind consumers are, and you have to think hard about duplicates and losses.</p>
+    </section>
+
+    <section id="kinds">
+      <h2>Queues, pub/sub and logs</h2>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 300" role="img" aria-labelledby="qk">
+          <title id="qk">Three messaging shapes. Work queue: each message goes to one of several workers and is deleted. Pub/sub: each message is copied to every subscriber. Log: messages are appended and kept; each consumer group reads at its own position.</title>
+          <defs><marker id="qka" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <text x="20" y="24" class="t-b">Work queue</text><text x="20" y="40" class="t-s">SQS, RabbitMQ: each message handled once</text>
+          <rect x="20" y="54" width="70" height="36" rx="6" class="n-amber"/><text x="55" y="76" class="t-s mid">producer</text>
+          <path d="M90 72 H 120" class="l" marker-end="url(#qka)"/>
+          <g><rect x="124" y="58" width="22" height="28" class="n-soft"/><rect x="148" y="58" width="22" height="28" class="n-soft"/><rect x="172" y="58" width="22" height="28" class="n-soft"/></g>
+          <path d="M194 68 L 224 56 M194 76 L 224 88" class="l" marker-end="url(#qka)"/>
+          <rect x="228" y="42" width="66" height="26" rx="5" class="n-teal"/><text x="261" y="59" class="t-s mid">worker</text>
+          <rect x="228" y="76" width="66" height="26" rx="5" class="n-teal"/><text x="261" y="93" class="t-s mid">worker</text>
+
+          <text x="400" y="24" class="t-b">Pub/sub</text><text x="400" y="40" class="t-s">SNS, Redis pub/sub: a copy for each</text>
+          <rect x="400" y="54" width="70" height="36" rx="6" class="n-amber"/><text x="435" y="76" class="t-s mid">publisher</text>
+          <path d="M470 72 H 500" class="l" marker-end="url(#qka)"/>
+          <rect x="504" y="56" width="60" height="32" rx="6" class="n-violet"/><text x="534" y="76" class="t-s mid">topic</text>
+          <path d="M564 66 L 600 62 M564 72 L 600 88 M564 80 L 600 114" class="l" marker-end="url(#qka)"/>
+          <rect x="604" y="52" width="90" height="22" rx="5" class="n-teal"/><text x="649" y="67" class="t-s mid">email</text>
+          <rect x="604" y="78" width="90" height="22" rx="5" class="n-teal"/><text x="649" y="93" class="t-s mid">chef alert</text>
+          <rect x="604" y="104" width="90" height="22" rx="5" class="n-teal"/><text x="649" y="119" class="t-s mid">analytics</text>
+
+          <text x="20" y="160" class="t-b">Log (stream)</text><text x="20" y="176" class="t-s">Kafka, Kinesis, Pulsar: append-only, kept for days; readers track their own position</text>
+          <rect x="20" y="196" width="70" height="36" rx="6" class="n-amber"/><text x="55" y="218" class="t-s mid">producer</text>
+          <path d="M90 214 H 120" class="l" marker-end="url(#qka)"/>
+          <g id="logcells"></g>
+          <text x="560" y="210" class="t-teal">email group at offset 9</text>
+          <text x="560" y="230" class="t-amber">analytics group at offset 4</text>
+          <text x="560" y="250" class="t-m">new readers can</text><text x="560" y="266" class="t-m">replay from 0</text>
+          <path d="M389 192 V 184 M249 234 V 244" class="l"/>
+          <text x="389" y="182" class="t-teal mid">▼</text><text x="249" y="256" class="t-amber mid">▲</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> The big difference is what happens after a message is read. A queue deletes it. Pub/sub copies it to everyone listening right now. A log keeps it, so consumers can fall behind, catch up, or replay history. That retention is why Kafka-style logs became the backbone for event-driven systems.</figcaption>
+      </figure>
+    </section>
+
+    <section id="kafka">
+      <h2>Partitions and consumer groups</h2>
+      <p>A Kafka <strong>topic</strong> is split into <strong>partitions</strong>, each an ordered, append-only log on some broker. Producers choose a partition by hashing a key (say, <code>booking_id</code>), so all events for one booking land in one partition, in order. Ordering is guaranteed <em>within</em> a partition, never across them.</p>
+      <p>Consumers join a <strong>consumer group</strong>. Kafka assigns each partition to exactly one consumer in the group, so the group shares the work and each event is processed by one member. Two consequences catch everyone out:</p>
+      <ul>
+        <li><strong>Partitions cap parallelism.</strong> With 6 partitions, a seventh consumer sits idle. Choose partition counts for the parallelism you'll need later; increasing them later changes which partition keys map to.</li>
+        <li><strong>Rebalances pause work.</strong> When a consumer joins, leaves or crashes, partitions are reassigned, and processing pauses briefly. Frequent crashes mean frequent pauses.</li>
+      </ul>
+      <p>The health metric for any consumer is <strong>lag</strong>: how far its position is behind the end of the log, in messages or seconds. Rising lag means consumers can't keep up, and anything downstream (emails, notifications, search updates) is getting later and later.</p>
+    </section>
+
+    <section id="lagsim">
+      <h2>Simulator: consumer lag</h2>
+      <div class="sim" id="lagsim-box">
+        <div class="sim-head">
+          <h3>The booking-events topic during a big class launch</h3>
+          <p>Each consumer handles 100 events per second. At 20 s, a famous chef announces a class and traffic triples for 40 seconds. At 70 s, one consumer crashes and the group rebalances.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> with 4 partitions, does going from 4 consumers to 8 help?</p>
+        <div class="sim-stage">
+          <svg id="lag-chart" viewBox="0 0 720 220" role="img" aria-label="Consumer lag in seconds over 90 seconds."></svg>
+          <div class="parts" id="parts"></div>
+        </div>
+        <div class="sim-controls">
+          <div class="range"><label for="lg-p">Partitions <output id="lg-p-o">4</output></label><input id="lg-p" type="range" min="1" max="12" value="4"></div>
+          <div class="range"><label for="lg-c">Consumers <output id="lg-c-o">4</output></label><input id="lg-c" type="range" min="1" max="12" value="4"></div>
+          <div class="range"><label for="lg-r">Normal rate <output id="lg-r-o">250/s</output></label><input id="lg-r" type="range" min="100" max="400" step="10" value="250"></div>
+        </div>
+        <div class="sim-readout">
+          <div><span>Active consumers</span><b id="lg-act">–</b></div>
+          <div><span>Peak lag</span><b id="lg-peak">–</b></div>
+          <div><span>Back to near zero at</span><b id="lg-rec">–</b></div>
+        </div>
+        <div class="challenge" id="lg-ch"><span class="challenge-mark"></span><div><b>Challenge: keep peak lag under 10 seconds through the launch and the crash,</b> using as few consumers as you can (no more than 9).</div></div>
+      </div>
+    </section>
+
+    <section id="delivery">
+      <h2>Delivery guarantees: never, once, or more</h2>
+      <p>A consumer does two things for each message: the work (send the email) and the acknowledgement (tell the queue it's done, or commit its offset). A crash can land between them, and the order you do them in decides what goes wrong.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Guarantee</th><th>How</th><th>Crash between work and ack…</th><th>Good for</th></tr></thead>
+          <tbody>
+            <tr><td><b>At-most-once</b></td><td>Ack first, then work</td><td>The message is gone, never processed</td><td>Metrics, telemetry where a gap is fine</td></tr>
+            <tr><td><b>At-least-once</b></td><td>Work first, then ack</td><td>The message is redelivered and processed again</td><td>Almost everything, with idempotent handlers</td></tr>
+            <tr><td><b>Effectively-once</b></td><td>At-least-once + dedupe, or work and offset committed in one transaction</td><td>Redelivered, but recognised and skipped</td><td>Payments, emails, anything visible to users</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>True "exactly-once delivery" over a network isn't possible in general: the receiver can't distinguish "the ack was lost" from "the work never happened". What systems actually provide is exactly-once <em>effect</em>: deliver at least once, and make processing idempotent. Kafka's "exactly-once semantics" is real, but it covers reading from and writing to Kafka itself; the moment your consumer sends an email, the deduplication is your job.</p>
+    </section>
+
+    <section id="dssim">
+      <h2>Simulator: crash the email worker</h2>
+      <div class="sim" id="dssim-box">
+        <div class="sim-head">
+          <h3>One booking, one confirmation email</h3>
+          <p>Choose a strategy, then choose where the worker crashes. The queue redelivers anything that wasn't acknowledged.</p>
+        </div>
+        <div class="sim-stage">
+          <ol class="ds-steps" id="ds-steps"></ol>
+          <div class="ds-out" id="ds-out" aria-live="polite">Pick a strategy and a crash point.</div>
+        </div>
+        <div class="sim-controls">
+          <div class="seg" id="ds-mode" role="group" aria-label="Strategy">
+            <button type="button" data-value="amo" aria-pressed="true">Ack, then send</button>
+            <button type="button" data-value="alo" aria-pressed="false">Send, then ack</button>
+            <button type="button" data-value="eo" aria-pressed="false">Send, then ack + dedupe by message ID</button>
+          </div>
+          <div class="seg" id="ds-crash" role="group" aria-label="Crash point">
+            <button type="button" data-value="none" aria-pressed="true">No crash</button>
+            <button type="button" data-value="mid" aria-pressed="false">Crash between the two steps</button>
+          </div>
+        </div>
+        <div class="sim-readout">
+          <div><span>Emails the user received</span><b id="ds-n">–</b></div>
+        </div>
+        <div class="challenge" id="ds-ch1"><span class="challenge-mark"></span><div><b>Challenge 1: lose the email,</b> and then <b>send it twice.</b> Find both failure modes.</div></div>
+        <div class="challenge" id="ds-ch2"><span class="challenge-mark"></span><div><b>Challenge 2: exactly one email, even with the crash.</b></div></div>
+      </div>
+    </section>
+
+    <section id="outbox">
+      <h2>The dual write, and the outbox</h2>
+      <p>Crumb's second bug, bookings with no email at all, came from the producer side. The booking service did two writes to two systems: insert the booking into Postgres, then publish "booking created" to Kafka. If the service crashes between them, or Kafka is briefly unavailable, the booking exists and the event doesn't. Reverse the order and you can get an event for a booking that was rolled back. There is no ordering of two separate writes that's safe; this is the <strong>dual-write problem</strong>.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 220" role="img" aria-labelledby="ob">
+          <title id="ob">Outbox pattern: in one database transaction, the service inserts the booking and an outbox row. A relay reads the outbox (or the change log) and publishes to Kafka, retrying until it succeeds.</title>
+          <defs><marker id="oba" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="80" width="120" height="54" rx="10" class="n-teal"/><text x="80" y="104" class="t-b mid">booking</text><text x="80" y="120" class="t-s mid">service</text>
+          <path d="M140 107 H 196" class="l" marker-end="url(#oba)"/><text x="168" y="98" class="t-s mid">one tx</text>
+          <rect x="200" y="30" width="260" height="160" rx="12" class="n-soft"/>
+          <text x="216" y="52" class="t-m">Postgres, one transaction</text>
+          <rect x="220" y="66" width="220" height="44" rx="8" class="n"/><text x="330" y="93" class="t mid">INSERT INTO bookings …</text>
+          <rect x="220" y="122" width="220" height="44" rx="8" class="n-amber"/><text x="330" y="149" class="t mid">INSERT INTO outbox …</text>
+          <path d="M460 144 H 516" class="l" marker-end="url(#oba)"/><text x="488" y="135" class="t-s mid">read</text>
+          <rect x="520" y="118" width="100" height="52" rx="10" class="n-violet"/><text x="570" y="140" class="t-b mid">relay</text><text x="570" y="156" class="t-s mid">or CDC</text>
+          <path d="M620 144 H 656" class="l" marker-end="url(#oba)"/>
+          <rect x="660" y="118" width="84" height="52" rx="10" class="n-green"/><text x="702" y="149" class="t-b mid">Kafka</text>
+          <text x="380" y="212" class="t-m mid">the booking and its event commit together, or not at all; the relay retries until published</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> The <strong>transactional outbox</strong>: write the event into an <code>outbox</code> table in the same transaction as the business data. A separate relay (a poller, or change-data-capture on the WAL with a tool like Debezium) publishes outbox rows and marks them sent. Publishing is at-least-once, so consumers still dedupe, but nothing is ever lost.</figcaption>
+      </figure>
+    </section>
+
+    <section id="failure">
+      <h2>Poison messages, backpressure and sagas</h2>
+      <ul>
+        <li><strong>Poison messages:</strong> a malformed event that crashes the consumer every time will be redelivered forever, blocking everything behind it in that partition. After a few attempts, move it to a <strong>dead-letter queue</strong> for a human to inspect, and keep going.</li>
+        <li><strong>Retries:</strong> transient failures (the email provider timed out) deserve retries with backoff and jitter (<a href="../1-fundamentals/6-fault-tolerance.html#retries">lesson 6</a>). Keep retry delays out of the main partition, or one slow message holds up the rest: use a separate retry topic or a delay queue.</li>
+        <li><strong>Backpressure:</strong> a queue hides overload until it doesn't. If consumers stay behind, lag grows without bound, disks fill, and "eventually" becomes "tomorrow". Alert on lag, cap queue sizes, and shed or slow producers when necessary.</li>
+        <li><strong>Sagas:</strong> a booking that spans services (reserve seat, charge card, confirm) can't use one database transaction. A saga runs each step as a local transaction and, if a later step fails, runs compensating steps (refund, release the seat). It can be choreographed (services react to each other's events) or orchestrated (one coordinator tells each service what to do); orchestration is easier to follow when there are more than three steps.</li>
+      </ul>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">SERVICE EVENT SUMMARY</span>
+          <h3>AWS Kinesis: adding capacity took the stream down</h3>
+          <span class="incident-date">25 Nov 2020</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Region</dt><dd>us-east-1</dd></div>
+          <div><dt>Duration</dt><dd>Most of a day</dd></div>
+          <div><dt>Trigger</dt><dd>Adding servers</dd></div>
+          <div><dt>Knock-on</dt><dd>Cognito, CloudWatch, more</dd></div>
+        </dl>
+        <div class="incident-body">
+          <ol class="timeline">
+            <li><time>early morning PST</time>AWS added a small amount of capacity to the Kinesis front-end fleet, the servers that route requests to the right stream shards. A routine change.</li>
+            <li><time>soon after</time>Each front-end server keeps an operating-system thread for every other server in the fleet. With the new servers, the thread count exceeded the OS limit. Front-end servers couldn't build their map of where shards lived, and Kinesis began failing requests.</li>
+            <li><time>hours</time>Recovery was slow: front-end servers had to be restarted gradually, because restarting them all at once would overwhelm the shard-map rebuild. Meanwhile, services that depended on Kinesis (Cognito, CloudWatch metrics, EventBridge and others) degraded too.</li>
+            <li><time>late evening</time>Kinesis fully recovered. AWS's fixes included bigger servers (fewer threads per fleet), a higher thread limit, and splitting the front-end fleet into cells.</li>
+          </ol>
+          <p>An event stream sits underneath many other systems, so its failure spreads widely. And the failure came from a scaling action, with a limit that only appeared once the fleet crossed a size nobody had run before.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> once Kafka carries bookings, emails, analytics and search updates, it's the most important dependency in the system. Treat it like the primary database: redundancy, capacity planning, practised recovery, and producers that can buffer briefly (or use the outbox) when it's unavailable.</p>
+        <p class="incident-src">Source: AWS, "Summary of the Amazon Kinesis Event in the Northern Virginia (US-EAST-1) Region", November 2020.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="1.7" data-unit="TB of disk">
+        <h3>How much disk does Kafka need?</h3>
+        <p>Crumb publishes 80 million events a day, averaging 1 KB each. Events are kept for 7 days so consumers can replay after bugs, and each partition is replicated 3 times. Roughly how much total disk does the cluster need, before compression?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">per day:       80,000,000 × 1 KB  = 80 GB
+retention:     80 GB × 7 days      = 560 GB
+replication:   560 GB × 3          = 1,680 GB ≈ 1.7 TB</div>
+            <p>About 1.7 TB, plus headroom: disks shouldn't run near full, and a replay or a burst can spike usage. Compression (Kafka supports zstd, lz4 and others) often cuts JSON events by 3–5×. Average throughput is only about 1 MB/s; this is a small cluster by Kafka standards. The size comes from retention and replication, not traffic.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Kafka, RabbitMQ or SQS? <small>choosing</small></summary>
+        <div class="deep-body">
+          <p><strong>SQS</strong> (or another managed queue) for simple background jobs: no servers to run, per-message visibility timeouts and retries built in. <strong>RabbitMQ</strong> for flexible routing (topics, headers, priorities) and per-message acknowledgement with moderate volume. <strong>Kafka</strong> (or Kinesis, Pulsar, Redpanda) when you need retention and replay, many independent consumers of the same events, ordering per key, or very high throughput. Crumb uses SQS for one-off jobs like video encoding and Kafka for business events that many services consume.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Choosing the partition key <small>ordering vs balance</small></summary>
+        <div class="deep-body">
+          <p>Everything with the same key is ordered and goes to one partition, so the key defines both your ordering guarantee and your hot spots. <code>booking_id</code> orders each booking's events and spreads well. <code>class_id</code> orders all events for a class, but a huge class makes one partition hot. If you don't need ordering, use a random or round-robin key for perfect balance. It's the shard-key decision from <a href="../databases/3-replication-and-sharding.html#shardkey">lesson 11</a> again.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Schemas and evolution <small>contracts between teams</small></summary>
+        <div class="deep-body">
+          <p>Events outlive the code that wrote them; a consumer may read a week-old event after a deploy. Define event schemas (Avro, Protobuf or JSON Schema), check compatibility in CI (a schema registry can enforce "new fields must be optional"), and never repurpose a field. Think of every event type as a public API between teams.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Event sourcing <small>the log as the source of truth</small></summary>
+        <div class="deep-body">
+          <p>Taken to its conclusion, the log can <em>be</em> the database: store every change as an event (BookingCreated, SeatReleased) and derive current state by replaying them. You get a complete audit trail and the ability to build new views of history. You also get replay costs, schema evolution of old events, and a harder mental model. Powerful for ledgers and audit-heavy domains; overkill for most CRUD.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: outbox on the way in, dedupe on the way out</h2>
+<pre class="code" data-lang="python"># Producer side: the booking and its event commit together.
+def create_booking(user_id, class_id, seat):
+    with db.transaction() as tx:
+        booking_id = tx.insert_booking(user_id, class_id, seat)
+        tx.execute(
+            "INSERT INTO outbox (id, topic, key, payload) VALUES (%s, %s, %s, %s)",
+            (uuid7(), "booking-events", str(booking_id),
+             json.dumps({"type": "BookingCreated", "booking_id": booking_id})),
+        )
+    return booking_id
+
+# Consumer side: at-least-once delivery, made effectively-once.
+def handle_booking_event(msg):
+    event = json.loads(msg.value)
+    with db.transaction() as tx:
+        # The primary key on processed_messages makes the second attempt a no-op.
+        inserted = tx.execute(
+            "INSERT INTO processed_messages (message_id) VALUES (%s) ON CONFLICT DO NOTHING",
+            (msg.headers["outbox-id"],),
+        ).rowcount
+        if not inserted:
+            return                                   # already handled: skip, then ack
+        email.send_confirmation(event["booking_id"],
+                                idempotency_key=msg.headers["outbox-id"])
+    consumer.commit(msg)                             # ack only after the work is done</pre>
+      <p>One subtlety: the dedupe row and the email can't commit atomically, because the email provider isn't in your transaction. Passing the message ID as the provider's idempotency key closes that last gap. Many email and payment APIs accept one for exactly this reason.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"The booking commits with an outbox row; a relay publishes to Kafka, keyed by booking ID."</li><li>"Consumers are at-least-once, so handlers are idempotent with a processed-messages table."</li><li>"We alert on consumer lag in seconds, and failed messages go to a dead-letter queue after 5 attempts."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>"Kafka gives us exactly-once" as the answer to duplicate emails.</li><li>Writing to the database and publishing an event as two separate steps.</li><li>More consumers than partitions as a scaling plan.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">A topic has 6 partitions and 10 consumers in one group. How many consumers do useful work?</p>
+          <div class="q-options">
+            <button data-why="Each partition is assigned to one consumer in the group; there are only 6 partitions.">10</button>
+            <button data-why="One consumer per partition at most, so 4 sit idle as standbys.">6</button>
+            <button data-why="Kafka doesn't divide consumers that way.">5</button>
+            <button data-why="Each partition gets its own consumer, so more than one can work.">1</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">An email consumer sends the email, then crashes before committing its offset. What happens with at-least-once delivery?</p>
+          <div class="q-options">
+            <button data-why="At-least-once never drops unacknowledged messages.">The email is lost.</button>
+            <button data-why="Kafka has no way to know the email was sent.">Kafka notices the send and skips it.</button>
+            <button data-why="Redelivery is the default; nothing waits for a human.">The message goes straight to the dead-letter queue.</button>
+            <button data-why="The offset wasn't committed, so the message is redelivered and the email is sent again, unless the handler dedupes.">It's redelivered, and the email is sent a second time unless the handler is idempotent.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">What problem does the transactional outbox pattern solve?</p>
+          <div class="q-options">
+            <button data-why="Writing the event in the same database transaction as the data means both commit or neither does; a relay publishes it afterwards.">A database write and an event publish that can succeed or fail independently.</button>
+            <button data-why="Consumers still need idempotency; the outbox is about the producer side.">Duplicate processing in consumers.</button>
+            <button data-why="Ordering is set by partition keys, not the outbox.">Ordering across partitions.</button>
+            <button data-why="Lag is about consumer throughput.">Consumer lag.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">One malformed event crashes the consumer every time it's read. What should happen?</p>
+          <div class="q-options">
+            <button data-why="It will crash forever and block everything behind it in that partition.">Keep retrying until it succeeds.</button>
+            <button data-why="Silently dropping it hides a real bug and loses data.">Delete it without logging.</button>
+            <button data-why="After a few attempts, move it to a dead-letter queue for investigation, and let the partition move on.">After a few attempts, move it to a dead-letter queue and continue.</button>
+            <button data-why="Restarting the cluster won't fix a bad message.">Restart the Kafka cluster.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">What triggered the 2020 Kinesis outage?</p>
+          <div class="q-options">
+            <button data-why="There was no attack involved.">A traffic spike from a large customer.</button>
+            <button data-why="New capacity pushed every front-end server past the OS thread limit, because each kept a thread per peer.">Adding servers pushed every front-end server past an operating-system thread limit.</button>
+            <button data-why="Disk space wasn't the issue.">Brokers ran out of disk.</button>
+            <button data-why="No network partition was involved.">A network partition between availability zones.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>"You're in", in 90 ms</h2>
+        <ul>
+          <li>Bookings commit with an outbox row. A Debezium relay publishes <code>booking-events</code> to Kafka, keyed by booking ID, 12 partitions.</li>
+          <li>Email, chef notifications and analytics are separate consumer groups. Each handler dedupes on the outbox ID, and the email call passes it as an idempotency key.</li>
+          <li>Five failed attempts send a message to a dead-letter topic, with an alert. Lag over 30 seconds pages the on-call.</li>
+          <li>The Book button disables itself after one tap and sends an idempotency key, so double taps can't double charge.</li>
+          <li>Four-email tickets: zero. Missing-email tickets: zero.</li>
+        </ul>
+        <p class="next-hook">Crumb's monthly bandwidth bill arrives: $38,000, almost all of it video. On the same day, a cook in Melbourne writes in to say videos take 12 seconds to start.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../databases/3-replication-and-sharding.html"><span>Previous lesson</span><b>Replication and sharding</b></a>
+        <a class="next" href="../networking/1-dns-and-cdns.html"><span>Next lesson</span><b>DNS and CDNs</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge, seg } = window.Course;
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (svg, tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+
+  // Figure 1 log cells
+  const lc = $('#logcells');
+  for (let i = 0; i < 14; i++) { mk(lc, 'rect', { x: 124 + i * 28, y: 198, width: 26, height: 32, class: i < 12 ? 'n-soft' : 'n-amber' }); mk(lc, 'text', { x: 137 + i * 28, y: 219, class: 't-s mid' }, i); }
+
+  // ----- Lag simulator -----
+  const svg = $('#lag-chart'), END = 90, DT = 0.5, PER = 100, SPIKE = [20, 60], CRASH = 70, REBAL = 6;
+  function run(P, C, R) {
+    let backlog = 0, peak = 0, rec = null; const pts = [];
+    for (let t = 0; t <= END; t += DT) {
+      const rate = t >= SPIKE[0] && t < SPIKE[1] ? R * 3 : R;
+      let alive = t >= CRASH ? C - 1 : C;
+      const pausing = t >= CRASH && t < CRASH + REBAL;
+      const active = pausing ? 0 : Math.min(P, Math.max(0, alive));
+      // each active consumer owns ceil(P/active) partitions at most; throughput = active * PER (bounded by partitions)
+      const cap = active * PER;
+      backlog = Math.max(0, backlog + (rate - cap) * DT);
+      const lagSec = backlog / Math.max(rate, 1);
+      peak = Math.max(peak, lagSec);
+      if (t > SPIKE[1] && rec === null && lagSec < 0.5) rec = t;
+      pts.push([t, lagSec]);
+    }
+    return { pts, peak, rec, active: Math.min(P, C) };
+  }
+  function render() {
+    const P = +$('#lg-p').value, C = +$('#lg-c').value, R = +$('#lg-r').value;
+    $('#lg-p-o').textContent = P; $('#lg-c-o').textContent = C; $('#lg-r-o').textContent = R + '/s';
+    const r = run(P, C, R);
+    svg.innerHTML = '';
+    const X0 = 46, X1 = 706, Y0 = 190, Y1 = 14, YMAX = 60;
+    const x = t => X0 + t / END * (X1 - X0), y = v => Y0 - Math.min(v, YMAX) / YMAX * (Y0 - Y1);
+    [0, 10, 30, 60].forEach(v => { mk(svg, 'line', { x1: X0, x2: X1, y1: y(v), y2: y(v), class: 'grid-l' }); mk(svg, 'text', { x: X0 - 6, y: y(v) + 4, class: 't-s end' }, v + 's'); });
+    for (let s = 0; s <= END; s += 15) mk(svg, 'text', { x: x(s), y: 210, class: 't-s mid' }, s + 's');
+    mk(svg, 'line', { x1: X0, x2: X1, y1: y(10), y2: y(10), class: 'lim' });
+    mk(svg, 'rect', { x: x(SPIKE[0]), y: Y1, width: x(SPIKE[1]) - x(SPIKE[0]), height: Y0 - Y1, class: 'f-amber-soft', opacity: .35 });
+    mk(svg, 'text', { x: x(SPIKE[0]) + 4, y: Y1 + 12, class: 't-amber' }, 'class launch: 3× traffic');
+    mk(svg, 'line', { x1: x(CRASH), x2: x(CRASH), y1: Y1, y2: Y0, class: 'crash' });
+    mk(svg, 'text', { x: x(CRASH) + 4, y: Y1 + 30, class: 't-red' }, 'consumer crash + rebalance');
+    const d = r.pts.map(([t, v], i) => (i ? 'L' : 'M') + x(t).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
+    mk(svg, 'path', { d: d + ` L${x(END)} ${Y0} L${x(0)} ${Y0} Z`, class: 'lagarea' });
+    mk(svg, 'path', { d, class: 'lag' });
+    // partition rows
+    const parts = $('#parts'); parts.innerHTML = '';
+    for (let p = 0; p < P; p++) {
+      const owner = p % Math.max(1, Math.min(P, C));
+      const unread = Math.min(10, Math.round(r.peak / 6));
+      parts.insertAdjacentHTML('beforeend', `<div class="part-row"><span>partition ${p}</span><span class="part-cells">${'<i></i>'.repeat(10 - unread)}${'<i class="unread"></i>'.repeat(unread)}</span><span>consumer ${owner + 1}</span></div>`);
+    }
+    if (C > P) parts.insertAdjacentHTML('beforeend', `<div class="part-row"><span></span><span>${C - P} consumer${C - P > 1 ? 's' : ''} idle: no partition to read</span><span></span></div>`);
+    $('#lg-act').textContent = `${r.active} of ${C}`;
+    const pk = $('#lg-peak'); pk.textContent = r.peak.toFixed(1) + ' s'; pk.className = r.peak < 10 ? 'good' : 'bad';
+    $('#lg-rec').textContent = r.rec === null ? 'not within 90 s' : r.rec.toFixed(0) + ' s';
+    if (r.peak < 10 && C <= 9) challenge($('#lg-ch'), true);
+  }
+  ['#lg-p', '#lg-c', '#lg-r'].forEach(id => $(id).addEventListener('input', render));
+  render();
+
+  // ----- Delivery semantics -----
+  let mode = 'amo', crash = 'none', seen = { lost: false, dup: false };
+  function ds() {
+    const steps = mode === 'amo' ? ['Ack the message', 'Send the email'] : mode === 'alo' ? ['Send the email', 'Ack the message'] : ['Check processed IDs, send the email, record the ID', 'Ack the message'];
+    $('#ds-steps').innerHTML = steps.map((s, i) => `<li class="${crash === 'mid' && i === 0 ? 'hit' : ''}"><span>${i + 1}. ${s}</span><b>${crash === 'mid' && i === 0 ? 'crash right after this' : ''}</b></li>`).join('');
+    let n, text;
+    if (crash === 'none') { n = 1; text = 'No crash: one email, as expected. Now try a crash between the steps.'; }
+    else if (mode === 'amo') { n = 0; text = 'The message was acknowledged, then the worker died before sending. The queue thinks it\'s done. The email is never sent: at-most-once.'; seen.lost = true; }
+    else if (mode === 'alo') { n = 2; text = 'The email went out, then the worker died before acking. The queue redelivers, and the restarted worker sends it again: at-least-once, with a duplicate.'; seen.dup = true; }
+    else { n = 1; text = 'Redelivered after the crash, but the message ID is already in processed_messages, so the second attempt skips sending and just acks. One email: effectively-once.'; }
+    $('#ds-out').textContent = text;
+    const el = $('#ds-n'); el.textContent = n; el.className = n === 1 ? 'good' : 'bad';
+    if (seen.lost && seen.dup) challenge($('#ds-ch1'), true);
+    if (mode === 'eo' && crash === 'mid') challenge($('#ds-ch2'), true);
+  }
+  seg($('#ds-mode'), v => { mode = v; ds(); });
+  seg($('#ds-crash'), v => { crash = v; ds(); });
+  ds();
+})();
+</script>
+</body>
+</html>

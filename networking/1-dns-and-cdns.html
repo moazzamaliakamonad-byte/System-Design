@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>DNS and CDNs | System Design Notes</title>
+<meta name="description" content="How a DNS lookup really works, TTLs and why migrations need planning, GeoDNS and anycast, how CDNs cache, Cache-Control headers, origin shields, and video delivery. With a global video-start simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .regions { display: grid; gap: 8px; }
+  .reg { display: grid; grid-template-columns: 130px minmax(0,1fr) 70px; gap: 10px; align-items: center; font-size: .88rem; }
+  .reg-track { position: relative; height: 22px; background: var(--surface); border: 1px solid var(--rule); border-radius: 5px; overflow: hidden; }
+  .reg-fill { position: absolute; inset: 2px auto 2px 2px; border-radius: 3px; transition: width .35s ease, background .35s; }
+  .reg-fill.good { background: var(--green); } .reg-fill.warn { background: var(--amber); } .reg-fill.bad { background: var(--red); }
+  .reg-target { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: .5; }
+  .reg b { font-family: var(--mono); text-align: right; }
+</style>
+</head>
+<body data-page="dns-cdn">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Networking</a> / Lesson 13</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">13</div>
+  <div>
+    <p class="lesson-kicker">Networking, lesson 13 of 18</p>
+    <h1>DNS and CDNs</h1>
+    <p class="lesson-dek">Before a request reaches your servers, it has to find them, and the fastest way to answer it is often not to reach your servers at all. DNS and content delivery networks are the parts of your architecture that run on other people's machines, all over the world.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Builds on <a href="../1-fundamentals/3-protocols.html">protocols</a> and <a href="../databases/2-caching.html">caching</a></li>
+      <li>You'll leave able to plan a DNS change safely and set caching headers that work</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">$38,000 of video</a></li>
+        <li><a href="#lookup">One DNS lookup</a></li>
+        <li><a href="#ttl">TTLs and safe migrations</a></li>
+        <li><a href="#steering">Steering traffic with DNS</a></li>
+        <li><a href="#cdn">How a CDN works</a></li>
+        <li><a href="#headers">Cache-Control, line by line</a></li>
+        <li><a href="#video">Delivering video</a></li>
+        <li><a href="#cdnsim">Simulator: first frame</a></li>
+        <li><a href="#incident">Incident: Fastly, 2021</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>$38,000 of video</h2>
+      <p class="lede">Crumb's videos live in object storage in Virginia (<a href="../1-fundamentals/1-storage.html">lesson 1</a>), and every play streams straight from there, wherever the viewer is. That was fine for the first hundred thousand viewers.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#eng</span><span class="when">Monday, 09:15</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>09:15</time></div><div class="say"><p>the cloud bill is $41k this month. $38k of it is "data transfer out". what are we transferring</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>09:18</time></div><div class="say"><p>Video. About 420 TB of it, every byte straight from Virginia, at internet egress prices.</p></div></div>
+          <div class="msg" data-who="user"><span class="av">U</span><div class="who">cook in Melbourne <time>09:30</time></div><div class="say"><p>Love the app but every video takes 3 or 4 seconds to start, and the first few seconds look like they were filmed through a sieve.</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>09:34</time></div><div class="say"><p>Melbourne to Virginia is about 230 ms each way and back, and every round trip in the handshake pays it. We need copies of the video near the people watching it. That's a CDN.</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>09:36</time></div><div class="say"><p>Also, before we switch anything: crumb.app's DNS record has a TTL of 86,400 seconds. If we change it today, some resolvers keep the old answer until tomorrow. I'll lower it first.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="lookup">
+      <h2>One DNS lookup</h2>
+      <p>Your phone doesn't know where <code>crumb.app</code> lives. It asks a <strong>recursive resolver</strong> (run by the ISP, or a public one like 1.1.1.1 or 8.8.8.8), which does the legwork and caches the answer.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 270" role="img" aria-labelledby="dl">
+          <title id="dl">The phone asks the recursive resolver. On a cold cache, the resolver asks a root server (which says ask the .app servers), then the .app TLD server (which says ask Crumb's nameservers), then Crumb's authoritative nameserver, which returns the address. The resolver caches each answer for its TTL.</title>
+          <defs><marker id="dla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="110" width="100" height="50" rx="10" class="n-amber"/><text x="70" y="134" class="t-b mid">phone</text><text x="70" y="150" class="t-s mid">stub resolver</text>
+          <path d="M120 128 H 196" class="l" marker-end="url(#dla)"/><text x="158" y="120" class="t-s mid">1</text>
+          <path d="M200 146 H 124" class="l" marker-end="url(#dla)"/><text x="158" y="160" class="t-s mid">8 answer</text>
+          <rect x="200" y="100" width="150" height="70" rx="10" class="n-teal"/><text x="275" y="128" class="t-b mid">recursive</text><text x="275" y="144" class="t-b mid">resolver</text><text x="275" y="160" class="t-s mid">caches everything</text>
+          <rect x="480" y="16" width="250" height="50" rx="10" class="n"/><text x="605" y="38" class="t-b mid">root server</text><text x="605" y="54" class="t-s mid">"for .app, ask these"</text>
+          <rect x="480" y="110" width="250" height="50" rx="10" class="n"/><text x="605" y="132" class="t-b mid">.app TLD server</text><text x="605" y="148" class="t-s mid">"for crumb.app, ask these"</text>
+          <rect x="480" y="204" width="250" height="50" rx="10" class="n-violet"/><text x="605" y="226" class="t-b mid">Crumb's authoritative NS</text><text x="605" y="242" class="t-s mid">"203.0.113.7, TTL 300"</text>
+          <path d="M350 118 L 476 46" class="l" marker-end="url(#dla)"/><text x="400" y="70" class="t-s">2, 3</text>
+          <path d="M350 135 H 476" class="l" marker-end="url(#dla)"/><text x="410" y="128" class="t-s">4, 5</text>
+          <path d="M350 152 L 476 222" class="l" marker-end="url(#dla)"/><text x="400" y="206" class="t-s">6, 7</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> A cold lookup can take a few hundred milliseconds. A warm one is answered from the resolver's cache in a few milliseconds, or from the phone's own cache instantly. Root and TLD answers are cached for days, so in practice most lookups only need the last hop, or nothing.</figcaption>
+      </figure>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Record</th><th>Maps</th><th>Crumb example</th></tr></thead>
+          <tbody>
+            <tr><td><b>A / AAAA</b></td><td>Name → IPv4 / IPv6 address</td><td><code>crumb.app → 203.0.113.7</code></td></tr>
+            <tr><td><b>CNAME</b></td><td>Name → another name</td><td><code>video.crumb.app → crumb.cdnprovider.net</code></td></tr>
+            <tr><td><b>NS</b></td><td>Which servers are authoritative for a zone</td><td><code>crumb.app → ns1.dnsprovider.com</code></td></tr>
+            <tr><td><b>MX</b></td><td>Where email for the domain goes</td><td><code>crumb.app → mail.provider.com</code></td></tr>
+            <tr><td><b>TXT</b></td><td>Arbitrary text: domain verification, SPF, DKIM</td><td><code>"v=spf1 include:…"</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="ttl">
+      <h2>TTLs and safe migrations</h2>
+      <p>Every DNS answer carries a TTL: how long resolvers may cache it. That's the whole trade-off in one number. A long TTL means fewer lookups and resilience if your DNS provider has a bad hour. A short TTL means changes take effect quickly. Crumb's 86,400-second TTL meant that a change could take a full day to reach everyone.</p>
+      <div class="callout" data-kind="tip">
+        <span class="callout-title">The migration recipe</span>
+        <p>Several days before a change, lower the TTL (say from 86,400 to 300) and wait at least one old TTL for caches to pick up the new, shorter one. Make the change. Keep the old servers running until traffic to them dies down, since some resolvers ignore TTLs. Then raise the TTL again.</p>
+      </div>
+    </section>
+
+    <section id="steering">
+      <h2>Steering traffic with DNS</h2>
+      <p>Because the authoritative server chooses what to answer, DNS doubles as a coarse global load balancer:</p>
+      <ul>
+        <li><strong>GeoDNS:</strong> answer with the region nearest the resolver. Crumb uses it to send Europeans to Frankfurt (<a href="../1-fundamentals/7-cap-theorem.html">lesson 7</a>).</li>
+        <li><strong>Weighted records:</strong> send 5% of resolvers to a new stack for a canary.</li>
+        <li><strong>Health-checked failover:</strong> stop handing out a region's address when its health checks fail.</li>
+      </ul>
+      <p>The limits: DNS sees the <em>resolver's</em> location, not the user's (a user on a public resolver can be "located" far away; EDNS Client Subnet helps), and failover is only as fast as caches expire. For instant, fine-grained failover, <strong>anycast</strong> works better: the same IP address is announced from many locations, and internet routing delivers each packet to the nearest one. Most CDNs and public DNS resolvers are anycast.</p>
+    </section>
+
+    <section id="cdn">
+      <h2>How a CDN works</h2>
+      <p>A content delivery network runs hundreds of <strong>points of presence</strong> (PoPs) around the world, each a cluster of caching proxies. Your hostname points at the CDN (by CNAME or anycast), so users connect to the nearest PoP. If the PoP has the file, it answers immediately. If not, it fetches it from your <strong>origin</strong>, keeps a copy, and serves everyone nearby from that copy.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 240" role="img" aria-labelledby="cd">
+          <title id="cd">Viewers in Melbourne, Sydney and Perth connect to the Sydney PoP. Hits are served there. Misses go to a regional shield, and only shield misses go to the origin in Virginia.</title>
+          <defs><marker id="cda" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="30" width="110" height="36" rx="8" class="n-amber"/><text x="75" y="53" class="t-s mid">Melbourne</text>
+          <rect x="20" y="102" width="110" height="36" rx="8" class="n-amber"/><text x="75" y="125" class="t-s mid">Sydney</text>
+          <rect x="20" y="174" width="110" height="36" rx="8" class="n-amber"/><text x="75" y="197" class="t-s mid">Perth</text>
+          <path d="M130 48 L 216 104 M130 120 H 216 M130 192 L 216 136" class="l" marker-end="url(#cda)"/>
+          <text x="170" y="80" class="t-green">~15 ms</text>
+          <rect x="220" y="90" width="130" height="60" rx="10" class="n-teal"/><text x="285" y="116" class="t-b mid">Sydney PoP</text><text x="285" y="134" class="t-s mid">hit: answer here</text>
+          <path d="M350 120 H 436" class="l dash" marker-end="url(#cda)"/><text x="393" y="110" class="t-s mid">miss</text>
+          <rect x="440" y="90" width="130" height="60" rx="10" class="n-violet"/><text x="505" y="116" class="t-b mid">origin shield</text><text x="505" y="134" class="t-s mid">near the origin</text>
+          <path d="M570 120 H 616" class="l dash" marker-end="url(#cda)"/><text x="593" y="110" class="t-s mid">miss</text>
+          <rect x="620" y="90" width="120" height="60" rx="10" class="n"/><text x="680" y="116" class="t-b mid">origin</text><text x="680" y="134" class="t-s mid">Virginia</text>
+          <text x="505" y="186" class="t-m mid">many PoPs share one shield, so the origin</text>
+          <text x="505" y="204" class="t-m mid">sees each file roughly once per region</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> A CDN is the caching lesson again, at planetary scale: the hit rate decides almost everything. An <em>origin shield</em> is a middle cache layer that collapses misses from many PoPs into one origin request.</figcaption>
+      </figure>
+      <p>CDNs help even with content that can't be cached. The PoP terminates TLS close to the user (saving long round trips in the handshake), keeps warm connections to the origin, and routes over the CDN's own backbone. That's why API traffic often goes through a CDN too.</p>
+    </section>
+
+    <section id="headers">
+      <h2>Cache-Control, line by line</h2>
+      <p>The origin tells every cache what it may do, using the <code>Cache-Control</code> response header. Getting it right is most of the work of using a CDN.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Directive</th><th>Means</th><th>Use for</th></tr></thead>
+          <tbody>
+            <tr><td><code>max-age=N</code></td><td>Anyone may cache for N seconds</td><td>Most cacheable responses</td></tr>
+            <tr><td><code>s-maxage=N</code></td><td>Shared caches (CDNs) use this instead of max-age</td><td>Short browser cache, longer CDN cache</td></tr>
+            <tr><td><code>immutable</code></td><td>This URL's content will never change</td><td>Versioned files: <code>app.3f9c2e.js</code>, video segments</td></tr>
+            <tr><td><code>stale-while-revalidate=N</code></td><td>Serve stale for up to N seconds while refreshing</td><td>Pages that can be a bit old (<a href="../databases/2-caching.html#stampede">lesson 10</a>)</td></tr>
+            <tr><td><code>private</code></td><td>Only the user's browser may cache it, not a CDN</td><td>Personalised pages</td></tr>
+            <tr><td><code>no-store</code></td><td>Don't store it anywhere</td><td>Payment pages, anything sensitive</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The most useful pattern: <strong>put a version in the URL</strong> of anything static, and cache it forever. When the file changes, it gets a new URL, so you never need to purge anything. Purging (telling every PoP to drop something) exists, and is fast on modern CDNs, but URL versioning makes it unnecessary for most content.</p>
+      <div class="callout" data-kind="danger">
+        <span class="callout-title">The classic CDN data leak</span>
+        <p>If a page with personal data is served with a cacheable header, the CDN can serve one user's page to the next user who asks for the same URL. Make personalised responses <code>private</code> or <code>no-store</code>, and be careful with the <code>Vary</code> header and with cache keys that ignore cookies.</p>
+      </div>
+    </section>
+
+    <section id="video">
+      <h2>Delivering video</h2>
+      <p>Video isn't sent as one big file. Formats like HLS and DASH cut each video into segments of a few seconds, encoded at several quality levels, plus a small playlist file listing them. The player downloads the playlist, then segments in order, switching quality up or down as the connection allows (adaptive bitrate). This is ideal for CDNs: every segment is a small, immutable, cacheable file, and popular videos are served almost entirely from the edge.</p>
+      <p>Start time is dominated by round trips before the first frame: DNS, TCP and TLS handshakes, the playlist, then the first segment. Each one costs a full round trip to wherever the data is. From Melbourne to Virginia that's about 230 ms a time; to a Sydney PoP, about 15 ms.</p>
+    </section>
+
+    <section id="cdnsim">
+      <h2>Simulator: first frame</h2>
+      <div class="sim" id="cdnsim-box">
+        <div class="sim-head">
+          <h3>Time to first frame, around the world, and the bill</h3>
+          <p>Average time to start a popular recipe video in five cities, with the origin in Virginia. The vertical line marks 1 second. Below: Crumb's monthly delivery bill for 420 TB of video.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> if you add a CDN but cache video segments for only one minute, does Melbourne get fast?</p>
+        <div class="sim-stage"><div class="regions" id="regions"></div></div>
+        <div class="sim-controls">
+          <label class="check"><input type="checkbox" id="cd-on"> Put a CDN in front</label>
+          <div class="range"><label for="cd-ttl">Segment cache lifetime</label>
+            <select id="cd-ttl"><option value="60">1 minute</option><option value="3600">1 hour</option><option value="31536000">1 year, immutable</option></select></div>
+          <label class="check"><input type="checkbox" id="cd-shield"> Origin shield</label>
+        </div>
+        <div class="sim-readout">
+          <div><span>Edge hit rate</span><b id="cd-hit">–</b></div>
+          <div><span>Served by the origin</span><b id="cd-origin">–</b></div>
+          <div><span>Slowest city</span><b id="cd-worst">–</b></div>
+          <div><span>Monthly bill</span><b id="cd-cost">–</b></div>
+        </div>
+        <div class="challenge" id="cd-ch"><span class="challenge-mark"></span><div><b>Challenge: every city under 1 second, the origin serving less than 2% of bytes, and the bill under $10,000.</b></div></div>
+      </div>
+      <p>Two things to notice. Short cache lifetimes waste a CDN: segments get evicted and re-fetched from Virginia, so far-away users keep paying the long round trip. And the shield matters for cost more than speed: it barely changes start times, but it cuts what the origin sends, because many PoPs now share one copy.</p>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">PUBLIC INCIDENT SUMMARY</span>
+          <h3>Fastly: one customer's valid setting took down 85% of a CDN</h3>
+          <span class="incident-date">8 Jun 2021</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Network affected</dt><dd>~85% returned errors</dd></div>
+          <div><dt>Detected</dt><dd>Within a minute</dd></div>
+          <div><dt>Mostly recovered</dt><dd>~49 minutes</dd></div>
+          <div><dt>Sites hit</dt><dd>News, retail, government</dd></div>
+        </dl>
+        <div class="incident-body">
+          <ol class="timeline">
+            <li><time>12 May</time>Fastly deployed a software update containing a latent bug, which could be triggered by a specific customer configuration under specific circumstances.</li>
+            <li><time>8 Jun, 09:47 UTC</time>A customer pushed a perfectly valid configuration change that matched those circumstances. About 85% of Fastly's network began returning errors. Major news sites, shops and government services went down together.</li>
+            <li><time>~10:36 UTC</time>Fastly identified the trigger, disabled the configuration, and 95% of the network was back to normal about 49 minutes after the start. A permanent fix for the bug followed.</li>
+          </ol>
+          <p>CDNs concentrate a huge share of the web onto shared infrastructure. That's why they're fast and cheap, and why a bug in one can take thousands of unrelated websites down at the same moment.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> the CDN is now a critical dependency. Keep the origin able to serve directly in an emergency (and protected so it can survive that), know how to switch DNS to a second CDN, and keep DNS TTLs short enough to do it quickly.</p>
+        <p class="incident-src">Source: Fastly, "Summary of June 8 outage", 8 Jun 2021.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="120" data-unit="TB per day">
+        <h3>How much video does Crumb serve each day?</h3>
+        <p>Two million daily users watch about two recipe videos each. The average video, at the quality most phones end up streaming, is about 30 MB. How many terabytes leave Crumb's video system per day?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">2,000,000 users × 2 videos × 30 MB = 120,000,000 MB
+                                   = 120,000 GB = 120 TB/day
+per month: 120 TB × 30 ≈ 3.6 PB</div>
+            <p>About 120 TB a day. Even at a few cents per gigabyte, that's a six-figure monthly bill if it all leaves a cloud region at standard egress prices, and a fraction of that through a CDN with negotiated rates and a high hit rate. Delivery, not storage, is the dominant cost of video.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Cache keys and Vary <small>what counts as "the same"</small></summary>
+        <div class="deep-body">
+          <p>A CDN caches by a key, usually the URL. Query strings that don't change the content (tracking parameters like <code>?utm_source=…</code>) fragment the cache unless you strip them from the key. The <code>Vary</code> header tells caches to keep separate copies per request header (<code>Vary: Accept-Encoding</code> for compressed and uncompressed copies). Varying on something with many values, like <code>User-Agent</code> or <code>Cookie</code>, effectively disables caching.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Edge compute <small>code at the PoP</small></summary>
+        <div class="deep-body">
+          <p>Most CDNs now run small functions at the edge (Cloudflare Workers, Fastly Compute, Lambda@Edge). Good uses: redirects, A/B bucketing, auth token checks, image resizing, personalising a mostly cached page. The constraint is data: edge functions are near users and far from your database, so anything needing fresh data still pays the trip.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>DNS as an attack surface <small>security</small></summary>
+        <div class="deep-body">
+          <p>DNS answers are unauthenticated by default, so a poisoned resolver could send users elsewhere; DNSSEC signs records to prevent this. Your DNS provider is also a single point of failure: the 2016 DDoS attack on Dyn made many large sites unreachable for hours. Large sites often use two DNS providers with identical records.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Protecting the origin <small>when the CDN is the front door</small></summary>
+        <div class="deep-body">
+          <p>Once the CDN serves everything, make the origin accept traffic only from the CDN (allow-list its IP ranges, or require a secret header or mutual TLS). Otherwise attackers can bypass the CDN and hit your origin directly. Rate-limit the origin too: a CDN purge or a cache-key mistake can send it far more traffic than it's used to.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: headers for every kind of response</h2>
+<pre class="code" data-lang="nginx" data-file="nginx/origin.conf">
+# Versioned static assets: cache everywhere, forever.
+location ~* "\.[0-9a-f]{8,}\.(js|css|woff2)$" {
+    add_header Cache-Control "public, max-age=31536000, immutable";
+}
+
+# Video segments: immutable by name. The playlist can change, so it gets a short lifetime.
+location /video/ {
+    location ~ "\.m4s$"  { add_header Cache-Control "public, max-age=31536000, immutable"; }
+    location ~ "\.m3u8$" { add_header Cache-Control "public, max-age=5, stale-while-revalidate=30"; }
+}
+
+# Public recipe pages: short CDN cache, background refresh, browsers revalidate.
+location /recipes/ {
+    add_header Cache-Control "public, max-age=0, s-maxage=60, stale-while-revalidate=300";
+}
+
+# Anything personal: never in a shared cache.
+location /account/ {
+    add_header Cache-Control "private, no-store";
+}</pre>
+      <p>Four responses, four policies. The common mistake is one blanket rule for everything: either nothing is cached (slow and expensive), or something personal is (a data leak).</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Video is chunked with HLS and served from a CDN with immutable segment URLs; the origin only sees cache misses through a shield."</li><li>"I'd lower the DNS TTL a few days before migrating."</li><li>"Personalised pages are private; public pages get s-maxage with stale-while-revalidate."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Serving large media straight from application servers or object storage worldwide.</li><li>Assuming DNS changes are instant.</li><li>Caching authenticated responses at the CDN without thinking about cache keys.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">Crumb changes crumb.app's IP address. The record had a TTL of 86,400. What happens?</p>
+          <div class="q-options">
+            <button data-why="DNS changes aren't pushed to resolvers; they wait for caches to expire.">Everyone switches within seconds.</button>
+            <button data-why="The authoritative server updates immediately; caches are the issue.">Nothing changes until the registrar approves it.</button>
+            <button data-why="Resolvers that cached the old answer can keep using it for up to a day. Lower the TTL in advance next time.">Some users keep reaching the old IP for up to a day.</button>
+            <button data-why="Clients fall back to cached answers; they don't fail outright.">All lookups fail until the TTL expires.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">What's the best caching policy for <code>app.3f9c2e81.js</code>?</p>
+          <div class="q-options">
+            <button data-why="The hash in the name changes when the content changes, so this exact URL never changes: cache it forever.">public, max-age=31536000, immutable</button>
+            <button data-why="That would force a download on every visit for a file that never changes.">no-store</button>
+            <button data-why="Static code isn't personal; private would stop the CDN caching it.">private, max-age=60</button>
+            <button data-why="Five minutes wastes bandwidth on a file that can never change.">public, max-age=300</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">What does an origin shield mainly improve?</p>
+          <div class="q-options">
+            <button data-why="Hits are served at the edge either way; the shield only affects misses.">Latency for cache hits.</button>
+            <button data-why="DNS resolution is unrelated.">DNS lookup time.</button>
+            <button data-why="Video encoding happens before the CDN.">Video encoding quality.</button>
+            <button data-why="Misses from many PoPs are collapsed into one request to the origin, cutting origin load and egress.">Load and egress on the origin, by collapsing misses from many PoPs.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">Why do far-away users benefit from a CDN even for responses that can't be cached?</p>
+          <div class="q-options">
+            <button data-why="Uncacheable responses still come from the origin.">The CDN generates the response itself.</button>
+            <button data-why="TLS and TCP handshakes finish at a nearby PoP, which then uses warm connections over the CDN's backbone to the origin.">Handshakes finish at a nearby PoP, which keeps warm connections to the origin.</button>
+            <button data-why="Compression helps, but it isn't the main reason.">CDNs compress everything to half size.</button>
+            <button data-why="The speed of light doesn't change; the number of long round trips does.">CDNs use faster cables.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">What caused the June 2021 Fastly outage?</p>
+          <div class="q-options">
+            <button data-why="No attack was involved.">A DDoS attack.</button>
+            <button data-why="There was no cable cut.">A cut undersea cable.</button>
+            <button data-why="A software update weeks earlier had a latent bug that a specific, valid customer configuration triggered.">A valid customer configuration triggered a latent bug from an earlier deploy.</button>
+            <button data-why="No certificates expired.">Expired TLS certificates.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Video from around the corner</h2>
+        <ul>
+          <li>Videos are packaged as HLS with immutable segment URLs, served through a CDN with an origin shield in Virginia. Edge hit rate: 97%.</li>
+          <li>Monthly delivery bill: from $38,000 to about $9,000. Melbourne's first frame: from about 3.2 seconds to 0.8.</li>
+          <li>Static assets are versioned and cached forever; recipe pages use s-maxage and stale-while-revalidate; account pages are private.</li>
+          <li>DNS TTLs are 300 seconds, records are mirrored at a second DNS provider, and the origin only accepts CDN traffic.</li>
+        </ul>
+        <p class="next-hook">Now that the API sits behind the CDN, it's easy to reach from anywhere. On Wednesday night, one IP address requests 4,000 recipe pages per second, and someone else tries 60,000 passwords against the login page.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../messaging/1-queues-and-streams.html"><span>Previous lesson</span><b>Queues and streams</b></a>
+        <a class="next" href="../patterns/1-rate-limiting.html"><span>Next lesson</span><b>Rate limiting</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge } = window.Course;
+  const CITIES = [['New York', 0.012], ['London', 0.085], ['Mumbai', 0.190], ['São Paulo', 0.125], ['Melbourne', 0.230]];
+  const EDGE_RTT = 0.015, SEG = 1.5, TB = 420, ORIGIN_PRICE = 90, CDN_PRICE = 20; // $ per TB
+  const box = $('#regions');
+  CITIES.forEach(([c], i) => box.insertAdjacentHTML('beforeend', `<div class="reg"><span>${c}</span><span class="reg-track"><span class="reg-fill" id="rf${i}"></span><span class="reg-target" style="left:${1 / 4 * 100}%"></span></span><b id="rv${i}"></b></div>`));
+
+  // TCP slow start: the sending window doubles each round trip from ~14 KB, so a 1.5 MB first
+  // segment needs about 7 round trips to ramp up, plus the time at full speed (20 Mbps).
+  const xfer = (mb, rtt) => Math.ceil(Math.log2(mb * 1024 / 14.6 + 1)) * rtt + mb / 2.5;
+  const startTime = rtt => 0.03 + 2 * rtt + rtt + rtt + xfer(SEG, rtt);   // DNS, TCP+TLS, playlist, segment request, transfer
+
+  function render() {
+    const on = $('#cd-on').checked, ttl = +$('#cd-ttl').value, shield = $('#cd-shield').checked;
+    $('#cd-ttl').disabled = !on; $('#cd-shield').disabled = !on;
+    const hit = !on ? 0 : ttl <= 60 ? 0.55 : ttl <= 3600 ? 0.88 : 0.97;
+    const shieldHit = on && shield ? 0.8 : 0;
+    const originShare = on ? (1 - hit) * (1 - shieldHit) : 1;
+    let worst = 0;
+    CITIES.forEach(([c, rtt], i) => {
+      let t;
+      if (!on) t = startTime(rtt);
+      else {
+        const hitT = startTime(EDGE_RTT);
+        const missT = hitT + 2 * (shield ? Math.max(rtt - 0.01, 0.01) * 0.95 + 0.01 : rtt);   // extra fetch from origin for playlist + first segment
+        t = hit * hitT + (1 - hit) * missT;
+      }
+      worst = Math.max(worst, t);
+      const f = $('#rf' + i); f.style.width = Math.min(100, t / 4 * 100) + '%'; f.className = 'reg-fill ' + (t < 1 ? 'good' : t < 2 ? 'warn' : 'bad');
+      $('#rv' + i).textContent = t.toFixed(2) + ' s';
+    });
+    const cost = on ? TB * CDN_PRICE + TB * originShare * ORIGIN_PRICE : TB * ORIGIN_PRICE;
+    $('#cd-hit').textContent = Math.round(hit * 100) + '%';
+    const o = $('#cd-origin'); o.textContent = (originShare * 100).toFixed(1) + '%'; o.className = originShare < 0.02 ? 'good' : 'bad';
+    const w = $('#cd-worst'); w.textContent = worst.toFixed(2) + ' s'; w.className = worst < 1 ? 'good' : 'bad';
+    const c = $('#cd-cost'); c.textContent = '$' + Math.round(cost).toLocaleString(); c.className = cost < 10000 ? 'good' : 'bad';
+    if (worst < 1 && originShare < 0.02 && cost < 10000) challenge($('#cd-ch'), true);
+  }
+  ['#cd-on', '#cd-ttl', '#cd-shield'].forEach(id => $(id).addEventListener('change', render));
+  render();
+})();
+</script>
+</body>
+</html>

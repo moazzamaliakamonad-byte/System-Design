@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Rate Limiting | System Design Notes</title>
+<meta name="description" content="Why and where to rate limit, what to key limits on, fixed window vs sliding window vs token bucket vs leaky bucket, distributed limits in Redis, 429 responses, and protecting logins. With an algorithm simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  #rl-chart .ok { fill: var(--teal); } #rl-chart .no { fill: var(--red); opacity: .75; } #rl-chart .late { fill: var(--amber); }
+  #rl-chart .grid-l { stroke: var(--rule); } #rl-chart .win { stroke: var(--muted); stroke-dasharray: 3 4; }
+</style>
+</head>
+<body data-page="rate-limiting">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Patterns</a> / Lesson 14</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">14</div>
+  <div>
+    <p class="lesson-kicker">Patterns, lesson 14 of 18</p>
+    <h1>Rate limiting</h1>
+    <p class="lesson-dek">Every public API is eventually used by someone who wants far more of it than is fair, and by software with a bug in a loop. A rate limiter decides, per request and in microseconds, who gets served and who gets told to slow down.</p>
+    <ul class="lesson-facts">
+      <li><b>25 min</b> read</li>
+      <li>Builds on <a href="../networking/1-dns-and-cdns.html">DNS and CDNs</a></li>
+      <li>You'll leave able to choose an algorithm, a key and a place to enforce it</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">4,000 recipes a second</a></li>
+        <li><a href="#why">What limits are for</a></li>
+        <li><a href="#key">Limit by what?</a></li>
+        <li><a href="#algorithms">Four algorithms</a></li>
+        <li><a href="#rlsim">Simulator: the boundary trick</a></li>
+        <li><a href="#where">Where to enforce</a></li>
+        <li><a href="#distributed">Distributed limits</a></li>
+        <li><a href="#respond">Saying no politely</a></li>
+        <li><a href="#incident">Incident: GitHub, 2018</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>4,000 recipes a second</h2>
+      <p class="lede">Crumb's API has no limits at all. Every client, from the official app to a curious developer's script, can ask for as much as it likes. On Wednesday night, three different people take advantage of that.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#incidents</span><span class="when">Wednesday, 23:05</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>23:05</time></div><div class="say">WARN GET /v1/recipes/* 4,180 rps from 198.51.100.23 (one IP)</div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>23:06</time></div><div class="say"><p>Someone is downloading every recipe in order. ID 1, 2, 3… They're 300,000 in. Cache misses on every one, because nobody else reads the old ones.</p></div></div>
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>23:14</time></div><div class="say">ALERT POST /login failure rate 98%, 61,000 attempts in 10 min across 1,900 IPs</div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>23:16</time></div><div class="say"><p>That's credential stuffing: password lists leaked from other sites, tried against ours. Spread over thousands of IPs, so blocking one IP does nothing.</p></div></div>
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>23:40</time></div><div class="say">WARN partner key pk_kitchenco: 900 rps POST /v1/bookings/search (usual: 2 rps)</div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>23:41</time></div><div class="say"><p>kitchenco is our biggest partner, don't block them!!</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>23:42</time></div><div class="say"><p>Their integration has a retry loop with no delay. Not blocking them. Limiting them, so their bug stops being our outage.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="why">
+      <h2>What limits are for</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal"><h4>Protection</h4><p>Keep any single client, buggy or hostile, from consuming capacity everyone else needs.</p></div>
+        <div class="panel" data-tone="amber"><h4>Fairness</h4><p>Share capacity between customers. One partner's loop shouldn't slow everyone else's app.</p></div>
+        <div class="panel" data-tone="red"><h4>Security</h4><p>Make brute-force password guessing, scraping and enumeration slow and expensive.</p></div>
+        <div class="panel" data-tone="green"><h4>Cost and contracts</h4><p>Cap what a free tier or an API plan can use, and stop runaway bills from your own misbehaving clients.</p></div>
+      </div>
+      <p>Rate limiting is related to, but different from, <strong>load shedding</strong> (<a href="../1-fundamentals/2-scalability.html#deep">lesson 2</a>). A rate limit is per client and applies even when the system is idle. Load shedding is global and only kicks in when the system is overloaded. Real systems use both.</p>
+    </section>
+
+    <section id="key">
+      <h2>Limit by what?</h2>
+      <p>A limit needs a key: whose requests are being counted. The choice decides who's affected when the limit triggers.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Key</th><th>Good for</th><th>Watch out for</th></tr></thead>
+          <tbody>
+            <tr><td><b>User ID</b></td><td>Logged-in usage, fairness between users</td><td>Doesn't exist before login</td></tr>
+            <tr><td><b>API key</b></td><td>Partners and plans; easy to communicate</td><td>Leaked keys; one key used by many machines</td></tr>
+            <tr><td><b>IP address</b></td><td>Anonymous traffic, first line of defence</td><td>Many users behind one office or mobile carrier NAT; attackers with thousands of IPs; for IPv6, limit per /64 block, not per address</td></tr>
+            <tr><td><b>Account being targeted</b></td><td>Login: attempts per username, from any IP</td><td>Attackers can lock real users out; use delays, not hard locks</td></tr>
+            <tr><td><b>Route or cost</b></td><td>Expensive endpoints (search, export) get tighter limits</td><td>Needs a sense of each endpoint's cost</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Most systems combine several: a generous per-IP limit at the edge, per-user and per-key limits at the gateway, and special rules for login and other sensitive endpoints.</p>
+    </section>
+
+    <section id="algorithms">
+      <h2>Four algorithms</h2>
+      <div class="grid-2 wide">
+        <div class="panel" data-tone="red">
+          <span class="tag">fixed window</span>
+          <p>Count requests per calendar minute; reject once the count hits the limit; reset at the top of the minute. One counter, trivially cheap.</p>
+          <p><small><b>Flaw:</b> 100 requests at 11:59:59 and 100 more at 12:00:00 are both allowed: 200 in two seconds, under a "100 per minute" limit.</small></p>
+        </div>
+        <div class="panel" data-tone="violet">
+          <span class="tag">sliding window</span>
+          <p>Count requests in the last 60 seconds, ending now. The exact version stores every timestamp (a sliding log); the cheap version blends this minute's and last minute's counters by how far into the minute you are.</p>
+          <p><small><b>Trade-off:</b> the log is exact but uses memory per request; the counter is an approximation, usually within a few percent.</small></p>
+        </div>
+        <div class="panel" data-tone="teal">
+          <span class="tag">token bucket</span>
+          <p>A bucket holds up to <em>B</em> tokens and refills at <em>R</em> per second. Each request spends one; an empty bucket means reject. Allows bursts up to <em>B</em>, and a long-run rate of <em>R</em>.</p>
+          <p><small><b>Why it's popular:</b> two intuitive knobs (burst and rate), O(1) state, and it matches how real clients behave: quiet, then a flurry. Used by AWS API Gateway, Stripe and many others.</small></p>
+        </div>
+        <div class="panel" data-tone="amber">
+          <span class="tag">leaky bucket</span>
+          <p>Requests join a queue that drains at a fixed rate; a full queue means reject. The output is perfectly smooth, whatever the input.</p>
+          <p><small><b>Trade-off:</b> requests wait in the queue, so bursts become delay instead of rejections. Great in front of something that needs a steady rate (a payment provider); odd for interactive APIs.</small></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="rlsim">
+      <h2>Simulator: the boundary trick</h2>
+      <div class="sim" id="rlsim-box">
+        <div class="sim-head">
+          <h3>A limit of 100 requests per minute, four ways</h3>
+          <p>Two minutes of one client's traffic. Teal bars were allowed, amber bars were allowed but delayed in a queue, red bars were rejected. Token bucket: capacity 20, refills 100 per minute.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> with a fixed window, what's the most requests a client can get through in any 60-second span?</p>
+        <div class="sim-stage"><svg id="rl-chart" viewBox="0 0 720 220" role="img" aria-label="Requests per second over 120 seconds, coloured by outcome."></svg></div>
+        <div class="sim-controls">
+          <div class="range"><label for="rl-pat">Traffic</label>
+            <select id="rl-pat"><option value="boundary">100 just before the minute, 100 just after</option><option value="bursty">An app: bursts of 20, then quiet</option><option value="scraper">A scraper: 50 per second, nonstop</option></select></div>
+          <div class="seg" id="rl-alg" role="group" aria-label="Algorithm">
+            <button type="button" data-value="fixed" aria-pressed="true">Fixed window</button>
+            <button type="button" data-value="sliding" aria-pressed="false">Sliding window</button>
+            <button type="button" data-value="token" aria-pressed="false">Token bucket</button>
+            <button type="button" data-value="leaky" aria-pressed="false">Leaky bucket</button>
+          </div>
+        </div>
+        <div class="sim-readout">
+          <div><span>Allowed</span><b id="rl-ok">–</b></div>
+          <div><span>Rejected</span><b id="rl-no">–</b></div>
+          <div><span>Most allowed in any 60 s</span><b id="rl-max">–</b></div>
+          <div><span>Longest added delay</span><b id="rl-delay">–</b></div>
+        </div>
+        <div class="challenge" id="rl-ch1"><span class="challenge-mark"></span><div><b>Challenge 1: break the limit.</b> Get close to 200 requests through in 60 seconds under a "100 per minute" limit.</div></div>
+        <div class="challenge" id="rl-ch2"><span class="challenge-mark"></span><div><b>Challenge 2: close the loophole.</b> Same traffic, no 60-second span above 110.</div></div>
+        <div class="challenge" id="rl-ch3"><span class="challenge-mark"></span><div><b>Challenge 3: friendly to apps, firm with scrapers.</b> Find an algorithm that lets the app's bursts through with no rejections and no delay, and also holds the scraper to about 100 per minute.</div></div>
+      </div>
+    </section>
+
+    <section id="where">
+      <h2>Where to enforce</h2>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 170" role="img" aria-labelledby="wh">
+          <title id="wh">Layers of limits: the CDN edge blocks floods and abusive IPs; the API gateway enforces per-user and per-key quotas; services protect themselves and their dependencies with concurrency limits.</title>
+          <defs><marker id="wha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="50" width="90" height="56" rx="10" class="n-amber"/><text x="65" y="83" class="t-b mid">clients</text>
+          <path d="M110 78 H 146" class="l" marker-end="url(#wha)"/>
+          <rect x="150" y="30" width="160" height="96" rx="10" class="n-violet"/><text x="230" y="56" class="t-b mid">CDN edge / WAF</text><text x="230" y="76" class="t-s mid">per-IP floods,</text><text x="230" y="92" class="t-s mid">bot rules, DDoS</text><text x="230" y="112" class="t-s mid">cheapest place to say no</text>
+          <path d="M310 78 H 346" class="l" marker-end="url(#wha)"/>
+          <rect x="350" y="30" width="170" height="96" rx="10" class="n-teal"/><text x="435" y="56" class="t-b mid">API gateway</text><text x="435" y="76" class="t-s mid">per user, per key,</text><text x="435" y="92" class="t-s mid">per plan, per route</text><text x="435" y="112" class="t-s mid">knows who you are</text>
+          <path d="M520 78 H 556" class="l" marker-end="url(#wha)"/>
+          <rect x="560" y="30" width="180" height="96" rx="10" class="n"/><text x="650" y="56" class="t-b mid">each service</text><text x="650" y="76" class="t-s mid">concurrency limits,</text><text x="650" y="92" class="t-s mid">limits on its own calls</text><text x="650" y="112" class="t-s mid">to fragile dependencies</text>
+          <text x="380" y="156" class="t-m mid">reject as early as possible: every layer a bad request passes costs more to process</text>
+        </svg>
+      </figure>
+      <p>The edge can absorb floods that would never fit through your servers. The gateway knows identities and plans. Services protect themselves: a <strong>concurrency limit</strong> (at most 50 in-flight requests to the payment provider) is often more useful than a rate limit, because it adapts automatically when the dependency slows down (Little's law from <a href="../1-fundamentals/5-latency-throughput.html#little">lesson 5</a> again).</p>
+    </section>
+
+    <section id="distributed">
+      <h2>Distributed limits</h2>
+      <p>With 20 gateway instances, a limit of 100 per minute per user can't live in one instance's memory. Each would allow 100, for 2,000 in total. The options:</p>
+      <ul>
+        <li><strong>Central counter in Redis:</strong> every request does an atomic increment (or a short Lua script for a token bucket). Accurate, adds about half a millisecond, and Redis becomes a dependency. Decide in advance whether to <em>fail open</em> (allow everything if Redis is down: better availability) or <em>fail closed</em> (reject: safer for login and payments).</li>
+        <li><strong>Local limits, divided:</strong> each of 20 instances allows 5 per minute. No coordination, but unfair when traffic isn't spread evenly across instances.</li>
+        <li><strong>Hybrid:</strong> count locally and sync with the central store every few hundred milliseconds. Slightly over-admits during bursts, far less load on Redis. Common at large scale.</li>
+      </ul>
+      <p>Approximate is usually fine. A user getting 104 requests instead of 100 hurts nobody; a rate limiter that adds 20 ms to every request, or takes the API down when it fails, hurts everyone.</p>
+    </section>
+
+    <section id="respond">
+      <h2>Saying no politely</h2>
+      <p>A rejected request should tell the client exactly what happened and when to try again, so well-behaved clients can back off instead of hammering harder:</p>
+<pre class="code" data-lang="bash" data-file="HTTP response">HTTP/1.1 429 Too Many Requests
+Retry-After: 12
+RateLimit-Limit: 100
+RateLimit-Remaining: 0
+RateLimit-Reset: 12
+Content-Type: application/json
+
+{"error": "rate_limited", "message": "Too many requests. Try again in 12 seconds."}</pre>
+      <p>Clients should honour <code>Retry-After</code>, back off with jitter (<a href="../1-fundamentals/6-fault-tolerance.html#retries">lesson 6</a>), and never retry a 429 immediately. That last rule is exactly the bug in the partner's integration.</p>
+      <div class="callout" data-kind="note">
+        <span class="callout-title">Logins are special</span>
+        <p>Credential stuffing uses thousands of IPs and one or two attempts per account, so per-IP limits barely notice it. Effective defences combine per-account limits with growing delays (not permanent lockouts, which let attackers lock out real users), checks against known-breached passwords, risk signals on unusual logins, and multi-factor authentication. A challenge step is reasonable after repeated failures.</p>
+      </div>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">INCIDENT REPORT</span>
+          <h3>GitHub: 1.35 terabits per second</h3>
+          <span class="incident-date">28 Feb 2018</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Peak traffic</dt><dd>1.35 Tbps</dd></div>
+          <div><dt>Attack type</dt><dd>memcached amplification</dd></div>
+          <div><dt>Unavailable</dt><dd>About 10 minutes, intermittently</dd></div>
+          <div><dt>Mitigation</dt><dd>Upstream scrubbing</dd></div>
+        </dl>
+        <div class="incident-body">
+          <ol class="timeline">
+            <li><time>17:21 UTC</time>GitHub's network monitoring detected an anomaly in inbound traffic: a flood peaking at 1.35 terabits per second, at the time the largest DDoS attack publicly recorded.</li>
+            <li><time>how</time>The attackers sent small requests with GitHub's address forged as the sender to memcached servers left exposed on the internet. Each server sent back a response tens of thousands of times larger, to GitHub. No botnet needed; misconfigured servers did the amplifying.</li>
+            <li><time>17:26 UTC</time>GitHub moved its traffic to Akamai Prolexic, a DDoS mitigation service with far more capacity, which filtered out the attack traffic before it reached GitHub.</li>
+            <li><time>17:30 UTC</time>The attack had been mitigated. GitHub had been intermittently unavailable for under ten minutes.</li>
+          </ol>
+          <p>No rate limiter inside GitHub could have helped: the problem was the volume arriving at the network, before any application saw a request. Defence had to happen upstream, at a provider with more capacity than the attacker.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> rate limits in the app handle abusive <em>clients</em>. Volumetric attacks need capacity in front of you: a CDN or scrubbing service. Crumb's CDN from <a href="../networking/1-dns-and-cdns.html">lesson 13</a> is also its DDoS shield, provided the origin only accepts traffic from it.</p>
+        <p class="incident-src">Source: GitHub Engineering, "February 28th DDoS Incident Report", 1 Mar 2018.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="12" data-unit="seconds">
+        <h3>How long until a burst is allowed again?</h3>
+        <p>Crumb's token bucket for the app: capacity 20 tokens, refilling at 100 tokens per minute. A user's app fires a burst of 20 requests and empties the bucket. How many seconds until it can make another full burst of 20?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">refill rate:   100 tokens / 60 s  ≈ 1.67 tokens per second
+time to 20:    20 / 1.67           = 12 seconds</div>
+            <p>12 seconds. In between, requests are allowed at about 1.67 per second as tokens trickle back. The two numbers mean different things: capacity is "how bursty may a client be", refill is "what's the long-run rate". Tuning them separately is the main reason token buckets are popular.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>GCRA: a token bucket in one number <small>generic cell rate algorithm</small></summary>
+        <div class="deep-body">
+          <p>Instead of storing tokens and a timestamp, GCRA stores one value: the "theoretical arrival time" of the next allowed request. Each request moves it forward by the emission interval; a request is allowed if it isn't too far ahead of now. It behaves like a token bucket, needs a single key in Redis, and is used by libraries like redis-cell and several API gateways.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Adaptive concurrency limits <small>limits that learn</small></summary>
+        <div class="deep-body">
+          <p>Fixed limits are guesses. Netflix's concurrency-limits library adjusts each service's in-flight limit automatically, like TCP congestion control: raise it while latency stays low, cut it when latency rises. The service finds its own safe capacity as hardware and load change.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Quotas vs rate limits <small>billing</small></summary>
+        <div class="deep-body">
+          <p>A rate limit is about short time scales (requests per second or minute) and protects the system. A quota is about long ones (requests per month) and enforces a business agreement. They're often implemented separately: rate limits in fast in-memory stores, quotas in a durable database updated asynchronously, since being a few requests over a monthly quota doesn't matter.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Scraping is a product question too <small>offer a better door</small></summary>
+        <div class="deep-body">
+          <p>Some scrapers want something you could provide properly: a bulk export, a partner API, a sitemap. Rate limits stop the abuse, but offering a sanctioned, cacheable way to get the data often removes the incentive to scrape at all.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: a token bucket in Redis</h2>
+<pre class="code" data-lang="python">TOKEN_BUCKET = redis.register_script("""
+local key, capacity, rate, now = KEYS[1], tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+local state = redis.call('HMGET', key, 'tokens', 'ts')
+local tokens = tonumber(state[1]) or capacity
+local ts = tonumber(state[2]) or now
+tokens = math.min(capacity, tokens + (now - ts) * rate)       -- refill since last request
+local allowed = tokens >= 1
+if allowed then tokens = tokens - 1 end
+redis.call('HSET', key, 'tokens', tokens, 'ts', now)
+redis.call('EXPIRE', key, math.ceil(capacity / rate) * 2)
+return {allowed and 1 or 0, tokens, math.ceil((1 - tokens) / rate)}
+""")
+
+def rate_limit(request, capacity=20, per_minute=100):
+    key = f"rl:{request.api_key or request.user_id or request.client_ip}"
+    try:
+        allowed, remaining, wait = TOKEN_BUCKET(keys=[key],
+                                                args=[capacity, per_minute / 60, time.time()])
+    except redis.RedisError:
+        return None                      # fail open: a limiter outage must not become an API outage
+    if not allowed:
+        return Response(status=429, headers={"Retry-After": str(max(1, int(wait)))},
+                        json={"error": "rate_limited"})
+    return None</pre>
+      <p>Doing the read, refill and decrement in one Lua script makes it atomic: two gateway instances can't both spend the last token. The <code>except</code> branch is a deliberate choice; Crumb's login limiter uses the same script but fails closed.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"A token bucket per API key at the gateway, state in Redis via a Lua script; fail open, except for login."</li><li>"429 with Retry-After, and our SDK backs off with jitter."</li><li>"Volumetric attacks are handled at the CDN, before our limiter ever sees them."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Fixed windows without knowing about the boundary burst.</li><li>Per-instance in-memory counters behind a load balancer.</li><li>Only limiting by IP for login protection.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">With a fixed-window limit of 100 per minute, what's the most a client can send in a 2-second span?</p>
+          <div class="q-options">
+            <button data-why="The windows reset independently, so two windows' worth can be sent around the boundary.">100</button>
+            <button data-why="100 at the end of one window and 100 at the start of the next: 200 in about two seconds.">200</button>
+            <button data-why="The limit still caps each window at 100.">Unlimited</button>
+            <button data-why="Nothing about fixed windows spreads requests out like that.">About 3</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">You want apps to burst up to 20 requests instantly, but average no more than 100 per minute. Which algorithm expresses that directly?</p>
+          <div class="q-options">
+            <button data-why="A leaky bucket smooths output, so bursts are delayed, not passed instantly.">Leaky bucket.</button>
+            <button data-why="A fixed window has one number and the boundary problem.">Fixed window.</button>
+            <button data-why="A sliding window limits the total per minute, but has no separate burst knob.">Sliding window log.</button>
+            <button data-why="Capacity 20 sets the burst; the refill rate of 100 per minute sets the average.">Token bucket with capacity 20 and refill 100 per minute.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">20 gateway instances each keep their own in-memory counter with a limit of 100 per minute per user. What's the effective limit?</p>
+          <div class="q-options">
+            <button data-why="Each instance allows 100, and requests spread across 20 instances: up to 2,000 per minute.">Up to about 2,000 per minute.</button>
+            <button data-why="Only if all of a user's requests always hit the same instance.">Exactly 100 per minute.</button>
+            <button data-why="Dividing would need each instance to know about the others.">5 per minute.</button>
+            <button data-why="Each counter still enforces its own 100.">Unlimited.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">Credential stuffing comes from 1,900 IPs, one or two attempts each per account. What helps most?</p>
+          <div class="q-options">
+            <button data-why="Each IP stays well under any reasonable per-IP limit.">A tight per-IP limit on /login.</button>
+            <button data-why="Permanent lockouts let attackers lock out every real user they target.">Permanently lock any account after 3 failures.</button>
+            <button data-why="Per-account limits with growing delays, breached-password checks and MFA address the attack itself rather than its source addresses.">Per-account limits with growing delays, plus breached-password checks and MFA.</button>
+            <button data-why="A CDN cache doesn't apply to login POSTs.">Cache the login page at the CDN.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">Why couldn't GitHub's own rate limiting stop the 2018 attack?</p>
+          <div class="q-options">
+            <button data-why="Limits were fine; they just act too late in the path.">GitHub had no rate limiting at all.</button>
+            <button data-why="The flood saturated network capacity before any request reached application code; only an upstream service with more capacity could absorb it.">The traffic overwhelmed the network before any application-level limiter saw it.</button>
+            <button data-why="The attack used forged traffic from memcached servers, not real logins.">The attackers had valid API keys.</button>
+            <button data-why="The attack was mitigated in minutes, not by a rate limit.">The limiter was set to fail open.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Generous, but not infinite</h2>
+        <ul>
+          <li>The CDN drops floods and anything over 50 requests per second from one IP. The origin only accepts CDN traffic.</li>
+          <li>Token buckets at the gateway: 20 burst, 100 per minute per signed-in user; per-plan limits per partner key; tighter limits on search and export.</li>
+          <li>Login: per-account delays, breached-password checks, and MFA prompts for risky logins. Stuffing attempts that succeed: none since.</li>
+          <li>429s carry Retry-After; Crumb's SDK and partner docs explain backoff. kitchenco fixed their loop the next morning, and said thank you.</li>
+          <li>The scraper now gets 100 recipes a minute. Crumb also launched a proper partner export, which two former scrapers now pay for.</li>
+        </ul>
+        <p class="next-hook">A week later, support says "Crumb is slow for some people". Dashboards are green. Nobody can say which people, which pages, or why. The system has grown past what anyone can see.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../networking/1-dns-and-cdns.html"><span>Previous lesson</span><b>DNS and CDNs</b></a>
+        <a class="next" href="2-observability.html"><span>Next lesson</span><b>Observability and SLOs</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge, seg } = window.Course;
+  const NS = 'http://www.w3.org/2000/svg', svg = $('#rl-chart');
+  const mk = (tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  const END = 120, LIMIT = 100, CAPB = 20, RATE = 100 / 60;
+  let alg = 'fixed';
+  const flags = {};
+
+  function arrivals(pat) {
+    const a = [];
+    if (pat === 'boundary') { for (let i = 0; i < 100; i++) a.push(55 + i * 0.05); for (let i = 0; i < 100; i++) a.push(60 + i * 0.05); }
+    else if (pat === 'bursty') { for (let b = 5; b < END; b += 30) for (let i = 0; i < 20; i++) a.push(b + i * 0.04); }
+    else { for (let t = 0; t < END; t += 0.02) a.push(t); }
+    return a;
+  }
+  function run(pat) {
+    const a = arrivals(pat), out = [];
+    if (alg === 'fixed') {
+      const counts = {};
+      a.forEach(t => { const w = Math.floor(t / 60); counts[w] = counts[w] || 0; if (counts[w] < LIMIT) { counts[w]++; out.push({ t, ok: true, at: t }); } else out.push({ t, ok: false }); });
+    } else if (alg === 'sliding') {
+      const counts = {};
+      a.forEach(t => { const w = Math.floor(t / 60), frac = (t % 60) / 60; const est = (counts[w] || 0) + (counts[w - 1] || 0) * (1 - frac); if (est < LIMIT) { counts[w] = (counts[w] || 0) + 1; out.push({ t, ok: true, at: t }); } else out.push({ t, ok: false }); });
+    } else if (alg === 'token') {
+      let tokens = CAPB, last = 0;
+      a.forEach(t => { tokens = Math.min(CAPB, tokens + (t - last) * RATE); last = t; if (tokens >= 1) { tokens -= 1; out.push({ t, ok: true, at: t }); } else out.push({ t, ok: false }); });
+    } else {
+      // leaky bucket as a queue of capacity 20 draining at RATE
+      let nextFree = 0; const queue = [];
+      a.forEach(t => {
+        while (queue.length && queue[0] <= t) queue.shift();
+        if (queue.length < CAPB) { const start = Math.max(t, nextFree); nextFree = start + 1 / RATE; queue.push(start); out.push({ t, ok: true, at: start }); }
+        else out.push({ t, ok: false });
+      });
+    }
+    return out;
+  }
+  function render() {
+    const pat = $('#rl-pat').value, r = run(pat);
+    svg.innerHTML = '';
+    const X0 = 40, X1 = 706, Y0 = 190, Y1 = 14, BW = (X1 - X0) / END;
+    const bins = Array.from({ length: END }, () => ({ ok: 0, late: 0, no: 0 }));
+    r.forEach(e => { const s = Math.min(END - 1, Math.floor(e.ok ? e.at : e.t)); if (!e.ok) bins[Math.floor(e.t)].no++; else if (e.at - e.t > 0.5) bins[s].late++; else bins[s].ok++; });
+    const ymax = Math.max(10, ...bins.map(b => b.ok + b.late + b.no));
+    const y = v => v / ymax * (Y0 - Y1);
+    [0, 0.5, 1].forEach(f => { const v = Math.round(ymax * f); mk('line', { x1: X0, x2: X1, y1: Y0 - y(v), y2: Y0 - y(v), class: 'grid-l' }); mk('text', { x: X0 - 6, y: Y0 - y(v) + 4, class: 't-s end' }, v); });
+    bins.forEach((b, i) => {
+      let base = Y0;
+      [['ok', b.ok], ['late', b.late], ['no', b.no]].forEach(([c, n]) => { if (!n) return; const h = y(n); mk('rect', { x: X0 + i * BW + 0.5, y: base - h, width: Math.max(1, BW - 1), height: h, class: c }); base -= h; });
+    });
+    mk('line', { x1: X0 + 60 * BW, x2: X0 + 60 * BW, y1: Y1, y2: Y0, class: 'win' });
+    mk('text', { x: X0 + 60 * BW + 4, y: Y1 + 10, class: 't-s' }, 'minute boundary');
+    for (let s = 0; s <= END; s += 20) mk('text', { x: X0 + s * BW, y: 210, class: 't-s mid' }, s + 's');
+    const allowed = r.filter(e => e.ok).map(e => e.at).sort((p, q) => p - q);
+    let max60 = 0, j = 0;
+    for (let i = 0; i < allowed.length; i++) { while (allowed[i] - allowed[j] >= 60) j++; max60 = Math.max(max60, i - j + 1); }
+    const delay = Math.max(0, ...r.filter(e => e.ok).map(e => e.at - e.t));
+    const rejected = r.length - allowed.length;
+    $('#rl-ok').textContent = allowed.length; $('#rl-no').textContent = rejected;
+    const m = $('#rl-max'); m.textContent = max60; m.className = max60 > 110 ? 'bad' : 'good';
+    const d = $('#rl-delay'); d.textContent = delay < 0.05 ? 'none' : delay.toFixed(1) + ' s'; d.className = delay < 0.05 ? 'good' : 'warn';
+    if (pat === 'boundary' && max60 >= 180) challenge($('#rl-ch1'), true);
+    if (pat === 'boundary' && max60 <= 110) challenge($('#rl-ch2'), true);
+    flags[alg] = flags[alg] || {};
+    if (pat === 'bursty') flags[alg].app = rejected === 0 && delay < 0.05;
+    if (pat === 'scraper') flags[alg].scraper = max60 <= 125;
+    if (flags[alg].app && flags[alg].scraper) challenge($('#rl-ch3'), true);
+  }
+  seg($('#rl-alg'), v => { alg = v; render(); });
+  $('#rl-pat').addEventListener('change', render);
+  render();
+})();
+</script>
+</body>
+</html>

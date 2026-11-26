@@ -1,588 +1,542 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Load Balancing, Proxies & API Gateways — System Design</title>
-  <meta name="description" content="Master traffic routing in system design. Covers Layer 4 vs Layer 7 load balancers, reverse proxies, Nginx configuration, SSL termination, and API gateways.">
-  <style>
-    :root {
-      --bg: #ffffff;
-      --bg-secondary: #f7f6f3;
-      --bg-tertiary: #f0efec;
-      --border: #e9e9e7;
-      --text: #1a1a1a;
-      --text-muted: #6b6b6b;
-      --accent: #2563eb;
-      --accent-light: #eff6ff;
-      --success: #16a34a;
-      --success-light: #f0fdf4;
-      --warning: #d97706;
-      --warning-light: #fffbeb;
-      --danger: #dc2626;
-      --danger-light: #fef2f2;
-      --code-bg: #1e1e2e;
-      --code-text: #cdd6f4;
-      --radius: 8px;
-      --radius-lg: 12px;
-      --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
-      --shadow-md: 0 4px 6px rgba(0,0,0,0.07), 0 2px 4px rgba(0,0,0,0.04);
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.7;
-      font-size: 16px;
-    }
-    .container { max-width: 860px; margin: 0 auto; padding: 0 24px; }
-    .topnav {
-      border-bottom: 1px solid var(--border);
-      padding: 14px 0;
-      position: sticky;
-      top: 0;
-      background: rgba(255,255,255,0.95);
-      backdrop-filter: blur(8px);
-      z-index: 100;
-    }
-    .topnav .container { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
-    .topnav a { color: var(--accent); text-decoration: none; }
-    .topnav a:hover { text-decoration: underline; }
-    .topnav .sep { color: var(--border); }
-    
-    .page-header { padding: 60px 0 48px; border-bottom: 1px solid var(--border); }
-    .badges { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-    .badge {
-      font-size: 11px; font-weight: 600; letter-spacing: 0.05em;
-      text-transform: uppercase; padding: 4px 10px; border-radius: 20px; border: 1px solid;
-    }
-    .badge-beginner { color: var(--success); border-color: var(--success); background: var(--success-light); }
-    .badge-topic { color: var(--accent); border-color: var(--accent); background: var(--accent-light); }
-    .badge-time { color: var(--text-muted); border-color: var(--border); background: var(--bg-secondary); }
-    
-    h1 { font-size: 2.8em; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin-bottom: 16px; }
-    .page-subtitle { font-size: 1.2em; color: var(--text-muted); max-width: 600px; }
-    section { padding: 56px 0; border-bottom: 1px solid var(--border); }
-    section:last-of-type { border-bottom: none; }
-    h2 { font-size: 1.8em; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; }
-    h3 { font-size: 1.25em; font-weight: 600; margin-bottom: 12px; }
-    p { margin-bottom: 16px; }
-    p:last-child { margin-bottom: 0; }
-    
-    .section-label {
-      font-size: 11px; font-weight: 700; letter-spacing: 0.1em;
-      text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px;
-    }
-    .hook-box {
-      background: var(--bg-secondary);
-      border-left: 4px solid var(--accent);
-      border-radius: 0 var(--radius) var(--radius) 0;
-      padding: 24px; margin: 24px 0; font-size: 1.05em;
-    }
-    .hook-box .emoji { font-size: 1.8em; margin-bottom: 8px; display: block; }
-    
-    .toc { background: var(--bg-secondary); border-radius: var(--radius-lg); padding: 24px; margin: 32px 0; }
-    .toc h3 { margin-bottom: 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); font-weight: 700; }
-    .toc ol { padding-left: 20px; }
-    .toc li { margin-bottom: 8px; }
-    .toc a { color: var(--accent); text-decoration: none; font-size: 14px; }
-    .toc a:hover { text-decoration: underline; }
-    
-    .tabs { margin: 32px 0; }
-    .tab-list {
-      display: flex; gap: 4px; border-bottom: 2px solid var(--border);
-      overflow-x: auto; padding-bottom: 0;
-    }
-    .tab-btn {
-      padding: 10px 18px; border: none; background: none; cursor: pointer;
-      font-size: 14px; font-weight: 500; color: var(--text-muted);
-      border-bottom: 2px solid transparent; margin-bottom: -2px;
-      transition: all 0.2s; white-space: nowrap;
-      border-radius: var(--radius) var(--radius) 0 0;
-    }
-    .tab-btn:hover { color: var(--text); background: var(--bg-secondary); }
-    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-    .tab-panel {
-      display: none;
-      border: 1px solid var(--border); border-top: none;
-      border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-      padding: 32px; background: var(--bg);
-    }
-    .tab-panel.active { display: block; animation: fadeIn 0.2s ease; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-    
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 10px 20px; border-radius: var(--radius); border: none;
-      font-size: 14px; font-weight: 600; cursor: pointer;
-      transition: all 0.15s; font-family: inherit;
-    }
-    .btn-primary { background: var(--accent); color: white; }
-    .btn-primary:hover { background: #1d4ed8; transform: translateY(-1px); box-shadow: var(--shadow-md); }
-    .btn-secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
-    .btn-secondary:hover { background: var(--bg-secondary); }
-    
-    .callout {
-      border-radius: var(--radius); padding: 16px 20px;
-      margin: 20px 0; font-size: 14px; display: flex; gap: 12px;
-    }
-    .callout-icon { font-size: 18px; flex-shrink: 0; line-height: 1.5; }
-    .callout.info { background: var(--accent-light); border: 1px solid #bfdbfe; }
-    .callout.warning { background: var(--warning-light); border: 1px solid #fde68a; }
-    .callout.tip { background: var(--success-light); border: 1px solid #bbf7d0; }
-    .callout.danger { background: var(--danger-light); border: 1px solid #fecaca; }
-    
-    .accordion { margin: 24px 0; }
-    .accordion-item { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 8px; overflow: hidden; }
-    .accordion-header {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 16px 20px; cursor: pointer; background: var(--bg);
-      transition: background 0.15s; user-select: none;
-    }
-    .accordion-header:hover { background: var(--bg-secondary); }
-    .accordion-header h3 { margin: 0; font-size: 15px; }
-    .accordion-icon { color: var(--text-muted); transition: transform 0.25s; font-size: 20px; font-weight: 300; }
-    .accordion-item.open .accordion-icon { transform: rotate(45deg); }
-    .accordion-body { max-height: 0; overflow: hidden; transition: max-height 0.35s ease; }
-    .accordion-body-inner { padding: 0 20px 24px; }
-    
-    .code-block { background: var(--code-bg); border-radius: var(--radius); overflow: hidden; margin: 20px 0; }
-    .code-header {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 10px 16px; background: rgba(255,255,255,0.05);
-      border-bottom: 1px solid rgba(255,255,255,0.08);
-    }
-    .code-lang { font-size: 11px; color: #7f849c; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
-    .copy-btn {
-      font-size: 11px; color: #7f849c; background: none;
-      border: 1px solid rgba(255,255,255,0.1); border-radius: 4px;
-      padding: 3px 8px; cursor: pointer; transition: all 0.15s; font-family: inherit;
-    }
-    .copy-btn:hover { color: var(--code-text); border-color: rgba(255,255,255,0.3); }
-    .code-content {
-      padding: 20px; font-family: 'JetBrains Mono','Fira Code',monospace;
-      font-size: 13px; line-height: 1.8; overflow-x: auto; color: var(--code-text);
-      margin: 0;
-    }
-    .tok-kw { color: #cba6f7; }
-    .tok-fn { color: #89b4fa; }
-    .tok-str { color: #a6e3a1; }
-    .tok-num { color: #fab387; }
-    .tok-cmt { color: #6c7086; font-style: italic; }
-    .tok-cls { color: #f9e2af; }
-    .tok-op { color: #89dceb; }
-
-    /* Youtuber / Cutaway Meme Style */
-    .meme-box {
-      background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid #a855f7;
-      border-radius: var(--radius-lg); padding: 20px 24px; margin: 32px 0;
-      font-size: 15px; line-height: 1.6; position: relative;
-    }
-    .meme-label { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: #9333ea; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
-    .meme-setup { color: var(--text-muted); font-style: italic; margin-bottom: 8px; }
-    .meme-punchline { color: var(--text); font-weight: 700; font-family: 'JetBrains Mono','Fira Code',monospace; font-size: 14px; background: rgba(168, 85, 247, 0.1); padding: 8px 12px; border-radius: var(--radius); display: inline-block; }
-
-    /* Architecture Visualizer Simulator */
-    .sim-container { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 32px; margin: 32px 0; }
-    .arch-flow { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; text-align: center; margin-top: 20px; }
-    .arch-box { background: var(--bg); border: 2px solid var(--border); border-radius: var(--radius); padding: 16px; min-width: 120px; flex: 1; transition: all 0.3s; }
-    .arch-box.active { border-color: var(--accent); background: var(--accent-light); box-shadow: var(--shadow-md); transform: translateY(-2px); }
-    .arch-arrow { font-size: 20px; color: var(--text-muted); }
-
-    /* Quiz */
-    .quiz-progress { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-    .quiz-score-display { font-weight: 700; font-size: 1.1em; }
-    .progress-bar-wrap { flex: 1; height: 6px; background: var(--border); border-radius: 3px; margin: 0 16px; }
-    .progress-bar { height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.4s ease; }
-    .quiz-question { background: var(--bg-secondary); border-radius: var(--radius-lg); padding: 24px; margin-bottom: 24px; }
-    .quiz-q-text { font-weight: 600; font-size: 15px; margin-bottom: 16px; }
-    .quiz-options { display: flex; flex-direction: column; gap: 10px; }
-    .quiz-option {
-      display: flex; align-items: center; gap: 12px; padding: 12px 16px;
-      border: 2px solid var(--border); border-radius: var(--radius); cursor: pointer;
-      transition: all 0.15s; background: var(--bg); font-size: 14px;
-      text-align: left; width: 100%; font-family: inherit;
-    }
-    .quiz-option:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-light); }
-    .quiz-option.correct { border-color: var(--success); background: var(--success-light); color: #15803d; font-weight: 600; }
-    .quiz-option.wrong { border-color: var(--danger); background: var(--danger-light); color: var(--danger); }
-    .quiz-option:disabled { cursor: default; }
-    .quiz-option .opt-letter {
-      width: 26px; height: 26px; border-radius: 50%;
-      background: var(--bg-secondary); border: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: center;
-      font-size: 12px; font-weight: 700; flex-shrink: 0;
-    }
-    .quiz-explanation {
-      margin-top: 12px; padding: 12px 16px; border-radius: var(--radius);
-      font-size: 14px; display: none; line-height: 1.6;
-    }
-    .quiz-explanation.show { display: block; animation: fadeIn 0.3s ease; }
-    .quiz-explanation.correct-exp { background: var(--success-light); color: #15803d; border-left: 3px solid var(--success); }
-    .quiz-explanation.wrong-exp { background: var(--danger-light); color: #b91c1c; border-left: 3px solid var(--danger); }
-    
-    .rw-item {
-      border-left: 3px solid var(--accent); padding: 14px 20px;
-      margin: 12px 0; background: var(--bg-secondary);
-      border-radius: 0 var(--radius) var(--radius) 0;
-    }
-
-    .page-footer { border-top: 1px solid var(--border); padding: 48px 0; }
-    .footer-nav { display: flex; justify-content: space-between; margin-top: 32px; gap: 16px; }
-    .footer-nav a {
-      display: flex; align-items: center; gap: 8px; color: var(--accent);
-      text-decoration: none; font-weight: 500; font-size: 14px;
-      padding: 10px 16px; border: 1px solid var(--border);
-      border-radius: var(--radius); transition: all 0.15s;
-    }
-    .footer-nav a:hover { background: var(--accent-light); border-color: var(--accent); }
-    .scroll-top {
-      position: fixed; bottom: 24px; right: 24px; width: 40px; height: 40px;
-      background: var(--accent); color: white; border-radius: 50%; border: none;
-      cursor: pointer; font-size: 18px; display: none; align-items: center;
-      justify-content: center; box-shadow: var(--shadow-md); transition: all 0.2s; z-index: 50;
-    }
-    .scroll-top.visible { display: flex; }
-    .scroll-top:hover { transform: translateY(-2px); background: #1d4ed8; }
-
-    @media (max-width: 640px) {
-      h1 { font-size: 2em; }
-      .footer-nav { flex-direction: column; }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Load Balancing and Proxies | System Design Notes</title>
+<meta name="description" content="Forward and reverse proxies, layer 4 vs layer 7 load balancing, round robin vs least connections vs power of two choices, health checks, connection draining, and keeping the load balancer itself from being a single point of failure.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .lb-servers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .lb-srv { background: var(--surface); border: 1.5px solid var(--rule-strong); border-radius: var(--r); padding: 10px 12px; }
+  .lb-srv.slow { border-color: var(--amber); } .lb-srv.broken { border-color: var(--red); } .lb-srv.out { opacity: .5; border-style: dashed; }
+  .lb-srv h4 { margin: 0; font-size: .9rem; }
+  .lb-srv small { display: block; color: var(--muted); font-size: .76rem; min-height: 1.2em; }
+  .lb-bar { height: 110px; display: flex; align-items: flex-end; margin: 8px 0 6px; background: var(--sunk); border-radius: 6px; overflow: hidden; }
+  .lb-bar i { display: block; width: 100%; background: var(--teal); transition: height .5s ease; }
+  .lb-srv.slow .lb-bar i { background: var(--amber); } .lb-srv.broken .lb-bar i { background: var(--red); }
+  .lb-srv .share { display: block; font: 700 .85rem var(--mono); }
+  .lb-srv .qd { display: block; font: .76rem var(--mono); color: var(--muted); }
+  .lb-opts { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  .lb-opts label { display: inline-flex; gap: 8px; align-items: center; font-weight: 700; font-size: .9rem; }
+  @media (max-width: 560px) { .lb-servers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
 </head>
-<body>
-<nav class="topnav">
-  <div class="container">
-    <a href="../index.html">&#127968; Home</a>
-    <span class="sep">&#8250;</span>
-    <a href="#">2. Networking</a>
-    <span class="sep">&#8250;</span>
-    <span>Load Balancing & Proxies</span>
-  </div>
-</nav>
+<body data-page="load-balancing">
+<a class="skip" href="#main">Skip to the lesson</a>
 
-<header class="page-header">
-  <div class="container">
-    <div class="badges">
-      <span class="badge badge-topic">Networking</span>
-      <span class="badge badge-beginner">Interactive Lesson</span>
-      <span class="badge badge-time">&#9201; ~25 min read</span>
-    </div>
-    <h1>Load Balancing, Proxies & API Gateways</h1>
-    <p class="page-subtitle">
-      The gatekeepers of production architectures. How modern systems manage security, terminate SSL, hide internal infrastructure, and distribute millions of requests seamlessly.
-    </p>
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Fundamentals</a> / Lesson 4</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">04</div>
+  <div>
+    <p class="lesson-kicker">Fundamentals, lesson 4 of 10</p>
+    <h1>Load balancing and proxies</h1>
+    <p class="lesson-dek">A load balancer decides, thousands of times a second, which server gets the next request. When it decides well, nobody notices it exists. When it decides badly, one sick server can quietly ruin the experience for everyone.</p>
+    <ul class="lesson-facts">
+      <li><b>25 min</b> read</li>
+      <li>Builds on <a href="3-protocols.html">protocols</a></li>
+      <li>You'll leave able to pick an algorithm and design health checks that catch real failures</li>
+    </ul>
   </div>
 </header>
 
-<div class="container">
-  <div class="meme-box">
-    <div class="meme-label">&#128269; LOOKS INSIDE</div>
-    <div class="meme-setup">Looks inside a system design diagram where a single Nginx instance handles SSL termination, reverse proxying, and round-robin load balancing.</div>
-    <div class="meme-punchline">"Why write microservice middleware when one config file do trick?" 📈</div>
-  </div>
-
-  <nav class="toc">
-    <h3>&#128203; On this page</h3>
-    <ol>
-      <li><a href="#trio">The Holy Trinity: Proxy vs Load Balancer vs Gateway</a></li>
-      <li><a href="#layers">Layer 4 vs Layer 7 Load Balancing</a></li>
-      <li><a href="#proxy">Reverse Proxies & SSL Termination</a></li>
-      <li><a href="#gateway">API Gateways in Microservices</a></li>
-      <li><a href="#code">Nginx Production Configuration Example</a></li>
-      <li><a href="#quiz">Quiz &#129514;</a></li>
-    </ol>
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">One request in three</a></li>
+        <li><a href="#proxies">Proxies: who's in the middle</a></li>
+        <li><a href="#layers">Layer 4 vs layer 7</a></li>
+        <li><a href="#algorithms">Choosing a server</a></li>
+        <li><a href="#lbsim">Simulator: the sick server</a></li>
+        <li><a href="#health">Health checks that tell the truth</a></li>
+        <li><a href="#spof">Who balances the balancer?</a></li>
+        <li><a href="#incident">Incident: AWS S3, 2017</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
   </nav>
-</div>
 
-<!-- SECTION 1: TRIO -->
-<section id="trio">
-  <div class="container">
-    <p class="section-label">Core Concepts</p>
-    <h2>The Holy Trinity of Traffic Management</h2>
-    <p>At first glance, a **Reverse Proxy**, a **Load Balancer**, and an **API Gateway** look identical. They all sit between the client and your backend code, receive requests, and forward them. However, their primary intent and design patterns are completely different:</p>
+  <main class="lesson-main" id="main">
 
-    <div class="sim-container">
-      <h3 style="text-align:center; margin-bottom:8px;">Traffic Flow Through the Edge</h3>
-      <p style="text-align:center; font-size:14px; color:var(--text-muted); margin-bottom:20px;">Click a component to see its core objective.</p>
-      
-      <div class="arch-flow">
-        <div class="arch-box" id="box-client" onclick="highlightArch('client')"><strong>Client</strong><br><span style="font-size:12px;color:var(--text-muted);">Browser / App</span></div>
-        <div class="arch-arrow">&#8594;</div>
-        <div class="arch-box" id="box-lb" onclick="highlightArch('lb')"><strong>Load Balancer</strong><br><span style="font-size:12px;color:var(--text-muted);">(The Traffic Cop)</span></div>
-        <div class="arch-arrow">&#8594;</div>
-        <div class="arch-box" id="box-proxy" onclick="highlightArch('proxy')"><strong>Reverse Proxy</strong><br><span style="font-size:12px;color:var(--text-muted);">(The Bodyguard)</span></div>
-        <div class="arch-arrow">&#8594;</div>
-        <div class="arch-box" id="box-gateway" onclick="highlightArch('gateway')"><strong>API Gateway</strong><br><span style="font-size:12px;color:var(--text-muted);">(The Manager)</span></div>
+    <section id="story">
+      <h2>One request in three</h2>
+      <p class="lede">Crumb has three app servers behind a load balancer that hands out requests in turn: server 1, 2, 3, 1, 2, 3. It's called round robin, and it was the default. After Thursday's deploy, things went strange.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#incidents</span><span class="when">Thursday, 14:20</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>14:20</time></div><div class="say">ALERT error rate 33.1% (threshold 1%)</div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>14:21</time></div><div class="say"><p>Exactly a third. That's never a coincidence with three servers. app-2 came up after the deploy without its database password. Every request it gets fails instantly with a 500.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>14:21</time></div><div class="say"><p>doesn't the load balancer check if servers are healthy?</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>14:22</time></div><div class="say"><p>It checks that port 8080 accepts a connection. app-2 is very good at accepting connections. It's just bad at everything after that.</p></div></div>
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>14:24</time></div><div class="say">WARN app-1 open connections 4,112 / app-2 37 / app-3 291</div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>14:24</time></div><div class="say"><p>is that also bad</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>14:25</time></div><div class="say"><p>That's a different bad. I'll explain after I've fixed the first one.</p></div></div>
+        </div>
       </div>
+      <p>Two separate failures, both rooted in the load balancer knowing too little. It couldn't tell that app-2 was broken, and it couldn't tell that app-1 was already carrying four thousand long-lived WebSocket connections. Both are fixable, but only once you know what a load balancer can see.</p>
+    </section>
 
-      <div style="margin-top:20px; padding:16px; background:var(--bg); border-radius:var(--radius); border:1px solid var(--border);" id="arch-desc">
-        <strong>Select a component above</strong> to inspect its primary responsibility in production.
+    <section id="proxies">
+      <h2>Proxies: who's in the middle?</h2>
+      <p>A <strong>proxy</strong> is any server that sits between a client and a destination and passes traffic along. The direction it faces changes what it's for.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 250" role="img" aria-labelledby="px">
+          <title id="px">Forward proxy: sits with the clients and talks to the internet on their behalf. Reverse proxy: sits with the servers and receives traffic on their behalf.</title>
+          <defs><marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <text x="20" y="26" class="t-b">Forward proxy: acts for the clients</text>
+          <rect x="20" y="40" width="250" height="80" rx="12" class="n-soft"/><text x="32" y="58" class="t-s">office network</text>
+          <rect x="34" y="68" width="60" height="36" rx="6" class="n-amber"/><text x="64" y="91" class="t-s mid">laptop</text>
+          <rect x="160" y="62" width="96" height="48" rx="8" class="n-violet"/><text x="208" y="91" class="t-b mid">proxy</text>
+          <path d="M94 86 H 156" class="l" marker-end="url(#pa)"/>
+          <path d="M256 86 H 360" class="l" marker-end="url(#pa)"/><ellipse cx="410" cy="86" rx="46" ry="28" class="n-soft"/><text x="410" y="90" class="t-m mid">internet</text>
+          <text x="476" y="74" class="t-m">sites see the proxy, not the laptop</text>
+          <text x="476" y="94" class="t-m">used for: filtering, caching, privacy</text>
+          <text x="20" y="160" class="t-b">Reverse proxy: acts for the servers</text>
+          <ellipse cx="70" cy="206" rx="46" ry="28" class="n-soft"/><text x="70" y="210" class="t-m mid">internet</text>
+          <path d="M116 206 H 196" class="l" marker-end="url(#pa)"/>
+          <rect x="200" y="180" width="110" height="52" rx="8" class="n-violet"/><text x="255" y="203" class="t-b mid">reverse</text><text x="255" y="220" class="t-b mid">proxy</text>
+          <rect x="330" y="168" width="250" height="76" rx="12" class="n-soft"/><text x="342" y="184" class="t-s">Crumb's private network</text>
+          <rect x="350" y="194" width="62" height="34" rx="6" class="n-teal"/><text x="381" y="216" class="t-s mid">app-1</text>
+          <rect x="420" y="194" width="62" height="34" rx="6" class="n-teal"/><text x="451" y="216" class="t-s mid">app-2</text>
+          <rect x="490" y="194" width="62" height="34" rx="6" class="n-teal"/><text x="521" y="216" class="t-s mid">app-3</text>
+          <path d="M310 206 H 346" class="l" marker-end="url(#pa)"/>
+          <text x="600" y="196" class="t-m">clients see one address</text>
+          <text x="600" y="214" class="t-m">load balancing, TLS,</text>
+          <text x="600" y="232" class="t-m">caching, rate limits</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> A load balancer is a reverse proxy whose main job is choosing a backend. In practice one piece of software (nginx, HAProxy, Envoy, a cloud load balancer) usually does several reverse-proxy jobs at once.</figcaption>
+      </figure>
+      <p>Because a reverse proxy sees every request first, it's a natural home for things every backend would otherwise duplicate: terminating TLS, compressing responses, caching, rate limiting, authentication checks. When that layer grows into a product of its own, with per-route rules, auth and quotas, people call it an <strong>API gateway</strong>.</p>
+    </section>
+
+    <section id="layers">
+      <h2>Layer 4 vs layer 7: what can the balancer see?</h2>
+      <p>The layer numbers come from the OSI networking model. What matters in practice is how deep into the traffic the load balancer looks before deciding.</p>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal">
+          <span class="tag">layer 4: transport</span>
+          <p>Sees IP addresses and ports, then forwards the TCP connection (or UDP packets) to a backend. Never reads the HTTP inside.</p>
+          <ul><li>Extremely fast, millions of connections</li><li>Works for any protocol: databases, game servers</li><li>Can't route by URL, header or cookie</li><li>Balances <em>connections</em>, not requests</li></ul>
+        </div>
+        <div class="panel" data-tone="violet">
+          <span class="tag">layer 7: application</span>
+          <p>Terminates the connection, reads the HTTP request, and picks a backend per request.</p>
+          <ul><li>Route <code>/api/*</code> and <code>/live/*</code> to different pools</li><li>Retries, header rewrites, canary releases</li><li>Sees response codes, so it can notice errors</li><li>More CPU per request; must hold the TLS keys</li></ul>
+        </div>
       </div>
-    </div>
-  </div>
-</section>
+      <p>That last point on the left explains Crumb's second problem. A layer 4 balancer, or a layer 7 one handling WebSockets, balances <em>connections</em>. Round robin spreads new connections evenly, but a WebSocket can last an hour. app-1 had been up longest and collected thousands of them; app-3, freshly deployed, got only the connections opened after it joined. Even assignment of new connections isn't the same as even load.</p>
+    </section>
 
-<!-- SECTION 2: L4 vs L7 LOAD BALANCING -->
-<section id="layers">
-  <div class="container">
-    <p class="section-label">Load Balancing Depth</p>
-    <h2>Layer 4 vs Layer 7 Load Balancing</h2>
-    <p>Load balancers operate at different levels of the OSI stack. Choosing between them dictates your latency, cost, and routing capabilities.</p>
-
-    <div class="tabs">
-      <div class="tab-list" role="tablist">
-        <button class="tab-btn active" role="tab" onclick="switchTab(this,'l4')">Layer 4 (Transport / TCP)</button>
-        <button class="tab-btn" role="tab" onclick="switchTab(this,'l7')">Layer 7 (Application / HTTP)</button>
+    <section id="algorithms">
+      <h2>Choosing a server</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Algorithm</th><th>How it picks</th><th>Good at</th><th>Bad at</th></tr></thead>
+          <tbody>
+            <tr><td><b>Round robin</b></td><td>Next server in a fixed order</td><td>Identical servers, uniform short requests</td><td>Slow servers, uneven request costs</td></tr>
+            <tr><td><b>Weighted round robin</b></td><td>Round robin, but bigger servers get more turns</td><td>Mixed hardware</td><td>Anything that changes at runtime</td></tr>
+            <tr><td><b>Random</b></td><td>Uniformly at random</td><td>Simplicity; no shared state between balancers</td><td>Same weaknesses as round robin</td></tr>
+            <tr><td><b>Least connections</b></td><td>Server with the fewest in-flight requests</td><td>Uneven request costs, slow servers, long-lived connections</td><td>Servers that fail fast (see the simulator)</td></tr>
+            <tr><td><b>Power of two choices</b></td><td>Pick two at random, send to the less busy one</td><td>Most of least-connections' benefit with no global view; great with many balancers</td><td>Same fast-failure trap, slightly softened</td></tr>
+            <tr><td><b>Hash (IP, cookie, key)</b></td><td>Same key always goes to the same server</td><td>Stickiness, cache locality</td><td>Hot keys; reshuffles when servers change (see <a href="../databases/1-consistent-hashing.html">consistent hashing</a>)</td></tr>
+          </tbody>
+        </table>
       </div>
+      <p>Power of two choices sounds too simple to work, but it's one of the nicest results in the field. Michael Mitzenmacher showed that comparing just <em>two</em> random servers, instead of one, shrinks the worst-case pile-up dramatically. And it doesn't need every balancer to know the exact load of every server, which matters when you run dozens of balancers.</p>
+    </section>
 
-      <div id="tab-l4" class="tab-panel active">
-        <h3>Layer 4 Load Balancer (The High-Speed Pipe)</h3>
-        <p>Operates at the transport layer. It looks only at the raw TCP/UDP packets (IP addresses and port numbers) without inspecting the actual application data inside.</p>
-        <ul style="padding-left:20px; margin-top:12px;">
-          <li><strong>Pros:</strong> Extremely fast, handles massive throughput with minimal CPU overhead, completely protocol-agnostic (can balance database traffic, game servers, or web traffic).</li>
-          <li><strong>Cons:</strong> Cannot route based on URL paths (e.g., cannot send <code>/images/*</code> to one server cluster and <code>/api/*</code> to another).</li>
-        </ul>
+    <section id="lbsim">
+      <h2>Simulator: the sick server</h2>
+      <div class="sim" id="lbsim-box">
+        <div class="sim-head">
+          <h3>Four servers, one of them unwell</h3>
+          <p>60 simulated seconds at 70 requests/s. Healthy servers run 4 requests at a time at about 100 ms each (40/s capacity), so the fleet is under half loaded. Pick a scenario and an algorithm, then run it.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> when one server fails <em>instantly</em> with errors, which algorithm sends it the most traffic: round robin or least connections?</p>
+        <div class="sim-stage">
+          <div class="lb-servers" id="lb-servers"></div>
+        </div>
+        <div class="sim-controls">
+          <div class="range"><label for="lb-scn">Scenario</label>
+            <select id="lb-scn"><option value="slow">Server 3 is 4× slower</option><option value="broken">Server 3 fails instantly (500s)</option><option value="healthy">All healthy</option></select></div>
+          <div class="seg" id="lb-alg" role="group" aria-label="Algorithm">
+            <button type="button" data-value="rr" aria-pressed="true">Round robin</button>
+            <button type="button" data-value="rand" aria-pressed="false">Random</button>
+            <button type="button" data-value="lc" aria-pressed="false">Least conn.</button>
+            <button type="button" data-value="p2c" aria-pressed="false">Two choices</button>
+          </div>
+          <div class="lb-opts"><label><input type="checkbox" id="lb-hc"> Deep health check (removes failing servers after 4 s)</label></div>
+          <button class="btn btn-primary" type="button" id="lb-run">Run 60 seconds</button>
+        </div>
+        <div class="sim-readout">
+          <div><span>Median latency</span><b id="lb-p50">–</b></div>
+          <div><span>p99 latency</span><b id="lb-p99">–</b></div>
+          <div><span>Error rate</span><b id="lb-err">–</b></div>
+        </div>
+        <div class="challenge" id="lb-ch1"><span class="challenge-mark"></span><div><b>Challenge 1: tame the slow server.</b> With server 3 at 4× slower, get p99 latency under 1.2 seconds (all-healthy is about 0.5 s). No health check will help here; it isn't failing, just slow.</div></div>
+        <div class="challenge" id="lb-ch2"><span class="challenge-mark"></span><div><b>Challenge 2: find the black hole.</b> With server 3 failing instantly and no health check, find the algorithm that pushes the error rate above 50%.</div></div>
+        <div class="challenge" id="lb-ch3"><span class="challenge-mark"></span><div><b>Challenge 3: close the black hole.</b> Same broken server, error rate under 5%.</div></div>
+        <ul class="sim-log" id="lb-log" aria-live="polite"><li class="info">Choose a scenario and an algorithm.</li></ul>
       </div>
+      <p>Challenge 2 is the trap that catches real teams. A server that fails instantly finishes its requests in 2 ms, so it always has the fewest in flight, so "least connections" keeps choosing it. The smartest-looking algorithm turns one broken server into a black hole that swallows most of your traffic. This is why load-aware balancing must be paired with health checks or outlier detection that look at <em>errors</em>, not just busyness.</p>
+    </section>
 
-      <div id="tab-l7" class="tab-panel">
-        <h3>Layer 7 Load Balancer (The Smart Router)</h3>
-        <p>Operates at the application layer. It terminates the client connection, reads the actual HTTP/HTTPS headers, cookies, and URL paths, and makes intelligent routing decisions.</p>
-        <ul style="padding-left:20px; margin-top:12px;">
-          <li><strong>Pros:</strong> Path-based routing (<code>/checkout</code> vs <code>/search</code>), header manipulation, cookie-based session affinity, and Web Application Firewall (WAF) integration.</li>
-          <li><strong>Cons:</strong> Higher CPU overhead because it must decrypt TLS/SSL and parse application payloads.</li>
-        </ul>
+    <section id="health">
+      <h2>Health checks that tell the truth</h2>
+      <p>The load balancer only removes a server it believes is unhealthy. Most outages that "the load balancer should have caught" come down to a health check that asked the wrong question.</p>
+      <div class="grid-2">
+        <div class="panel" data-tone="red"><h4>Shallow: "is the port open?"</h4><p>Passes for a process that's up but can't reach its database, is out of memory, or is deadlocked. This is what let app-2 keep receiving traffic.</p></div>
+        <div class="panel" data-tone="green"><h4>Deep: "can you actually serve?"</h4><p>A <code>/healthz</code> endpoint that checks the dependencies the server needs, with a short timeout. Catches app-2 in seconds.</p></div>
       </div>
-    </div>
-  </div>
-</section>
+      <div class="callout" data-kind="warn">
+        <span class="callout-title">Don't make health checks too deep</span>
+        <p>If every server's health check depends on the shared database, a brief database hiccup makes <em>every</em> server fail its check at once, and the load balancer removes the entire fleet. Now a 2-second blip is a full outage. Good practice: separate <em>liveness</em> ("restart me if this fails": process is alive) from <em>readiness</em> ("don't send me traffic right now"), and have most load balancers fail open: if every backend looks unhealthy, keep sending traffic to all of them rather than none.</p>
+      </div>
+      <p>Two more tools complete the picture:</p>
+      <ul>
+        <li><strong>Passive checks (outlier detection):</strong> instead of only probing, the balancer watches real responses. Five 5xx errors in a row from one server and it's ejected for 30 seconds. Envoy and most service meshes do this.</li>
+        <li><strong>Connection draining:</strong> before a server is removed for a deploy, the balancer stops sending it <em>new</em> work and gives existing requests time to finish. For WebSockets, the server tells clients to reconnect elsewhere, spread over a few seconds, instead of dropping everyone at once. This is what was missing every time Crumb deployed.</li>
+      </ul>
+    </section>
 
-<!-- SECTION 3: REVERSE PROXY & SSL -->
-<section id="proxy">
-  <div class="container">
-    <p class="section-label">Security & Performance</p>
-    <h2>Reverse Proxies & SSL Termination</h2>
-    <p>A <strong>Reverse Proxy</strong> sits in front of backend servers, intercepting client requests. While a load balancer focuses primarily on spreading volume, a reverse proxy focuses on <strong>security, anonymity, and performance optimization</strong>.</p>
+    <section id="spof">
+      <h2>Who balances the balancer?</h2>
+      <p>Put one load balancer in front of everything and you've built a new single point of failure. Real setups make the balancer layer redundant too.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 210" role="img" aria-labelledby="sp">
+          <title id="sp">DNS returns addresses for two load balancers in different zones; each can reach all app servers. If one load balancer dies, the other carries the traffic.</title>
+          <defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="80" width="100" height="50" rx="10" class="n-amber"/><text x="70" y="104" class="t-b mid">users</text><text x="70" y="120" class="t-s mid">via DNS / anycast</text>
+          <path d="M120 96 L 236 52" class="l" marker-end="url(#sa)"/><path d="M120 114 L 236 158" class="l" marker-end="url(#sa)"/>
+          <rect x="240" y="26" width="140" height="50" rx="10" class="n-violet"/><text x="310" y="50" class="t-b mid">LB, zone A</text><text x="310" y="66" class="t-s mid">active</text>
+          <rect x="240" y="134" width="140" height="50" rx="10" class="n-violet"/><text x="310" y="158" class="t-b mid">LB, zone B</text><text x="310" y="174" class="t-s mid">active</text>
+          <g>
+            <rect x="520" y="14" width="120" height="40" rx="8" class="n-teal"/><text x="580" y="38" class="t mid">app-1 (A)</text>
+            <rect x="520" y="85" width="120" height="40" rx="8" class="n-teal"/><text x="580" y="109" class="t mid">app-2 (A)</text>
+            <rect x="520" y="156" width="120" height="40" rx="8" class="n-teal"/><text x="580" y="180" class="t mid">app-3 (B)</text>
+          </g>
+          <path d="M380 51 L 516 34 M380 51 L 516 105 M380 51 L 516 176" class="l"/>
+          <path d="M380 159 L 516 34 M380 159 L 516 105 M380 159 L 516 176" class="l dash"/>
+          <text x="660" y="100" class="t-m">every LB can</text><text x="660" y="116" class="t-m">reach every app</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> Common patterns: two or more balancers behind DNS records or an anycast address, or an active/passive pair sharing a floating IP that moves on failure (VRRP, keepalived). Managed cloud load balancers do this for you across availability zones, which is a big part of why people pay for them.</figcaption>
+      </figure>
+    </section>
 
-    <div class="callout tip">
-      <span class="callout-icon">&#128274;</span>
-      <div><strong>SSL/TLS Termination:</strong> Encrypting and decrypting HTTPS traffic is computationally heavy. By performing SSL termination at the reverse proxy layer, your internal backend microservices can communicate over plain, lightning-fast HTTP internally, offloading all cryptographic overhead.</div>
-    </div>
-  </div>
-</section>
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">SERVICE DISRUPTION SUMMARY</span>
+          <h3>AWS S3: removing a few servers, removing a region</h3>
+          <span class="incident-date">28 Feb 2017</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Region</dt><dd>us-east-1</dd></div>
+          <div><dt>Duration</dt><dd>About 4 hours</dd></div>
+          <div><dt>Trigger</dt><dd>One mistyped input</dd></div>
+          <div><dt>Status page</dt><dd>Also down</dd></div>
+        </dl>
+        <div class="incident-body">
+          <ol class="timeline">
+            <li><time>09:37 PST</time>While debugging slow billing, an S3 engineer ran an established playbook command to take a small number of servers out of service. One input was entered incorrectly, and a much larger set was removed, including servers for two core subsystems: the index (which tracks where every object lives) and placement (which allocates storage for new objects).</li>
+            <li><time>next minutes</time>With too little capacity left, both subsystems had to be fully restarted. They hadn't been restarted in the largest regions for years, and S3 had grown enormously since, so the restart and its safety checks took far longer than anyone expected.</li>
+            <li><time>~13:54 PST</time>S3 in us-east-1 fully recovered. In the meantime, a large slice of the internet that stored assets there broke, and AWS's own Service Health Dashboard couldn't show the problem, because it depended on S3.</li>
+          </ol>
+          <p>Taking capacity out of a pool is exactly what load balancers and deploy tools do all day. The command did what it was told. Nothing checked whether the remaining capacity could carry the load.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> every tool that removes servers (deploys, draining, autoscaling down) needs a floor: never take a pool below the capacity it needs, and remove capacity gradually. AWS's fix was exactly that: the tool now removes capacity more slowly and refuses to go below a minimum.</p>
+        <p class="incident-src">Source: AWS, "Summary of the Amazon S3 Service Disruption in the Northern Virginia (US-EAST-1) Region", March 2017.</p>
+      </article>
+    </section>
 
-<!-- SECTION 4: API GATEWAY -->
-<section id="gateway">
-  <div class="container">
-    <p class="section-label">Microservices Architecture</p>
-    <h2>API Gateways</h2>
-    <p>In a microservices architecture, you might have 50 different internal services (Users, Orders, Payments, Search). You don't want mobile apps and web clients trying to connect to 50 different IP addresses and handling 50 different authentication schemes.</p>
-    <p>An <strong>API Gateway</strong> is a specialized reverse proxy that acts as the single entry point for all clients. It handles:</p>
-    <ul style="padding-left:20px; margin-bottom:24px;">
-      <li><strong>Centralized Authentication:</strong> Validating JWT tokens or API keys before requests ever touch internal services.</li>
-      <li><strong>Rate Limiting & Throttling:</strong> Rejecting clients who spam requests (e.g., max 100 requests per minute).</li>
-      <li><strong>Protocol Translation:</strong> Translating external HTTP/JSON requests into internal high-performance gRPC calls.</li>
-    </ul>
-  </div>
-</section>
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="45" data-unit="requests/s piling up">
+        <h3>How fast does the slow server's queue grow?</h3>
+        <p>Four servers, each normally able to handle 100 requests/s. Total traffic is 280 requests/s, spread by round robin. One server degrades and can now only handle 25 requests/s. How many requests per second pile up in its queue?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">round robin share:  280 ÷ 4          = 70 requests/s each
+slow server:        70 in − 25 out     = 45 requests/s added to its queue
+after one minute:   45 × 60            = 2,700 requests waiting</div>
+            <p>45 per second, so after a minute a quarter of all users are waiting behind 2,700 requests. The other three servers sit at 70% with plenty of room. Total capacity is fine; distribution is the problem. Least connections would notice the growing queue and send that server only about 25 per second.</p>
+          </div>
+        </details>
+      </div>
+    </section>
 
-<!-- SECTION 5: CODE -->
-<section id="code">
-  <div class="container">
-    <p class="section-label">Production Config</p>
-    <h2>Nginx Reverse Proxy & Load Balancer Config</h2>
-    <p>A real-world production Nginx configuration file demonstrating upstream server load balancing, path-based routing, and SSL termination.</p>
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Sticky sessions: when, and why to avoid them <small>affinity</small></summary>
+        <div class="deep-body">
+          <p>Sticky sessions pin a user to one server, usually with a cookie. They're a workaround for stateful servers. The costs: uneven load (a few heavy users stuck together), and when that server dies, its users lose whatever it was holding. Prefer stateless servers with shared session storage. WebSockets are naturally sticky (the connection lives on one server), which is why draining and reconnect behaviour matter so much for them.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Retries at the load balancer <small>amplification</small></summary>
+        <div class="deep-body">
+          <p>Layer 7 balancers can retry a failed request on another server, which hides one-off failures nicely. But retries multiply load exactly when the system is struggling: if every layer retries 3 times and there are three layers, one user click can become 27 backend requests. Use retry budgets (for example, retries may add at most 10% extra traffic), retry only idempotent requests, and never retry on a timeout without knowing the work wasn't done.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>How huge layer 4 balancers work <small>Maglev, ECMP</small></summary>
+        <div class="deep-body">
+          <p>At Google or Cloudflare scale, routers spread packets across many software load balancers using ECMP (equal-cost multipath). Each balancer must send all packets of one connection to the same backend, even though a different balancer may receive the next packet. Google's Maglev solves this with a consistent hashing table, so every balancer independently computes the same answer. Backends often reply directly to clients (direct server return), so the balancers only handle the small inbound half.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Global load balancing <small>GeoDNS, anycast</small></summary>
+        <div class="deep-body">
+          <p>Choosing a <em>region</em> is load balancing too. GeoDNS answers DNS queries with the address of the nearest healthy region. Anycast announces the same IP address from many locations, and internet routing delivers each user to the nearest one. CDNs use anycast heavily. Both can shift traffic away from a failing region, with DNS limited by how long resolvers cache the old answer (TTL).</p>
+        </div>
+      </details>
+    </section>
 
-    <div class="code-block">
-      <div class="code-header"><span class="code-lang">Nginx Configuration</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
-      <pre class="code-content" data-code>
-<span class="tok-cmt"># Define backend server pool for load balancing</span>
-<span class="tok-kw">upstream</span> <span class="tok-cls">backend_cluster</span> {
-    <span class="tok-kw">server</span> <span class="tok-num">10.0.1.10:8080</span> weight=<span class="tok-num">3</span>;
-    <span class="tok-kw">server</span> <span class="tok-num">10.0.1.11:8080</span>;
-    <span class="tok-kw">server</span> <span class="tok-num">10.0.1.12:8080</span> backup;
+    <section id="code">
+      <h2>In code: Crumb's nginx, after Thursday</h2>
+<pre class="code" data-lang="nginx" data-file="nginx/crumb.conf">upstream crumb_app {
+    least_conn;                                  # not round robin: requests vary a lot
+    server app-1.internal:8080 max_fails=3 fail_timeout=30s;
+    server app-2.internal:8080 max_fails=3 fail_timeout=30s;
+    server app-3.internal:8080 max_fails=3 fail_timeout=30s;
+    keepalive 64;                                # reuse connections to the backends
 }
 
-<span class="tok-kw">server</span> {
-    <span class="tok-kw">listen</span> <span class="tok-num">443</span> ssl;
-    <span class="tok-kw">server_name</span> <span class="tok-str">api.production.com</span>;
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name crumb.app;
 
-    <span class="tok-cmt"># SSL/TLS Termination</span>
-    <span class="tok-kw">ssl_certificate</span> <span class="tok-str">/etc/certs/fullchain.pem</span>;
-    <span class="tok-kw">ssl_certificate_key</span> <span class="tok-str">/etc/certs/privkey.pem</span>;
+    location /live/ {                            # WebSockets for cook-alongs
+        proxy_pass http://crumb_app;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 1h;
+    }
 
-    <span class="tok-cmt"># Path-based routing to backend cluster</span>
-    <span class="tok-kw">location</span> <span class="tok-str">/api/v1/</span> {
-        <span class="tok-kw">proxy_pass</span> <span class="tok-str">http://backend_cluster</span>;
-        <span class="tok-kw">proxy_set_header</span> Host <span class="tok-var">$host</span>;
-        <span class="tok-kw">proxy_set_header</span> X-Real-IP <span class="tok-var">$remote_addr</span>;
-        <span class="tok-kw">proxy_connect_timeout</span> <span class="tok-num">5s</span>;
+    location / {
+        proxy_pass http://crumb_app;
+        proxy_next_upstream error timeout http_502 http_503;   # retry elsewhere, idempotent only
+        proxy_next_upstream_tries 2;
     }
 }</pre>
-    </div>
-  </div>
-</section>
+      <p><code>max_fails</code> is nginx's passive health check: three failures and the server sits out for 30 seconds. It counts errors and timeouts, which closes the black hole from the simulator. The app also exposes <code>/readyz</code>, which checks its database connection, for the orchestrator to use as a readiness probe. That's what keeps a server like app-2 out of the pool from the start.</p>
+    </section>
 
-<!-- SECTION 6: QUIZ -->
-<section id="quiz">
-  <div class="container">
-    <p class="section-label">Knowledge Verification</p>
-    <h2>Test Your Understanding</h2>
-
-    <div class="quiz-progress">
-      <span id="quiz-score-text" class="quiz-score-display">0 / 4</span>
-      <div class="progress-bar-wrap"><div class="progress-bar" id="quiz-progress-bar" style="width:0%"></div></div>
-      <span id="quiz-q-num" style="font-size:13px;color:var(--text-muted);">0 of 4 answered</span>
-    </div>
-
-    <div class="quiz">
-      <div class="quiz-question">
-        <div class="quiz-q-text">1. What is the primary operational difference between a Layer 4 and a Layer 7 Load Balancer?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,1)"><span class="opt-letter">A</span> Layer 4 is slower than Layer 7.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,1)"><span class="opt-letter">B</span> Layer 4 routes purely on transport packets (IP/ports) without inspecting payloads, while Layer 7 inspects HTTP headers and paths.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,1)"><span class="opt-letter">C</span> Layer 4 requires SSL certificates while Layer 7 does not.</button>
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green">
+          <h4>Sounds strong</h4>
+          <ul>
+            <li>"A layer 7 balancer, because we route <code>/live</code> and <code>/api</code> to different pools."</li>
+            <li>"Least-request balancing, plus outlier detection on 5xx rates, so a fast-failing node can't become a black hole."</li>
+            <li>"Two balancers across zones, so the balancer isn't a single point of failure."</li>
+          </ul>
         </div>
-        <div class="quiz-explanation" id="exp-1">
-          &#10003; <strong>Layer inspection scope.</strong> Layer 4 balances raw packets at transport speed, whereas Layer 7 understands application content (like URL paths and cookies) to route smartly.
+        <div class="panel" data-tone="red">
+          <h4>Raises flags</h4>
+          <ul>
+            <li>Drawing one load balancer box and moving on.</li>
+            <li>Health checks that only test whether the port is open.</li>
+            <li>Sticky sessions as the default answer to state.</li>
+          </ul>
         </div>
       </div>
+    </section>
 
-      <div class="quiz-question">
-        <div class="quiz-q-text">2. Why do production environments implement SSL/TLS Termination at the Reverse Proxy layer?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,2)"><span class="opt-letter">A</span> To prevent clients from seeing the domain name.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,2)"><span class="opt-letter">B</span> To offload heavy cryptographic decryption compute from internal backend servers.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,2)"><span class="opt-letter">C</span> To encrypt internal inter-service traffic automatically.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-2">
-          &#10003; <strong>Offloading compute.</strong> Decrypting HTTPS for every single user is computationally expensive. Terminating it at the edge lets internal services communicate efficiently over plain HTTP.
-        </div>
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">A server that fails instantly with 500 errors receives MORE traffic under least connections than under round robin. Why?</p>
+          <div class="q-options">
+            <button data-why="Least connections doesn't look at error codes at all. That's the whole problem.">Least connections prefers servers that return errors.</button>
+            <button data-why="Its requests finish in milliseconds, so it always has the fewest in flight, and least connections keeps picking it.">Failing fast means it always has the fewest in-flight requests, so it always looks least busy.</button>
+            <button data-why="Round robin would send it exactly its share, no more.">Round robin detects errors and avoids the server.</button>
+            <button data-why="Nothing about the algorithm restarts servers.">Least connections keeps restarting the server.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">You need to route <code>/live/*</code> to WebSocket servers and <code>/api/*</code> to API servers. What kind of load balancer do you need?</p>
+          <div class="q-options">
+            <button data-why="Layer 4 never reads the HTTP path, so it can't route by URL.">Layer 4, because it's faster.</button>
+            <button data-why="DNS resolves names to addresses; it never sees URL paths.">A DNS-based load balancer.</button>
+            <button data-why="Forward proxies act for clients, not for your servers.">A forward proxy.</button>
+            <button data-why="Routing on the URL path requires reading the HTTP request, which is layer 7.">Layer 7, because it reads the HTTP request.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">Every server's health check queries the shared database. The database has a 3-second hiccup. What's the risk?</p>
+          <div class="q-options">
+            <button data-why="All checks fail together, so the balancer removes every server and a brief blip becomes a full outage. Separate readiness from liveness, and fail open.">All servers fail their checks at once and get removed, turning a short blip into a full outage.</button>
+            <button data-why="The opposite: they'd fail the check, not pass it.">Health checks pass anyway, hiding the problem.</button>
+            <button data-why="Health checks don't cause data loss.">The database loses data.</button>
+            <button data-why="Health checks have nothing to do with TLS.">TLS certificates get revoked.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">Round robin spreads new WebSocket connections evenly, yet one server ends up with 10× more open connections than the others. Most likely cause?</p>
+          <div class="q-options">
+            <button data-why="Round robin doesn't malfunction; it does exactly what it's told.">Round robin has a bug with WebSockets.</button>
+            <button data-why="WebSockets do use TCP, and that's fine.">WebSockets can't be load balanced over TCP.</button>
+            <button data-why="Connections last a long time; the server that's been up longest accumulates them while newly added servers only get new ones. Even assignment isn't even load.">Connections are long-lived, so servers that have been up longer accumulate more of them.</button>
+            <button data-why="Clients don't choose servers; the balancer does.">Clients prefer that server's IP address.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">What was the key safety change after the 2017 S3 outage?</p>
+          <div class="q-options">
+            <button data-why="The command was a legitimate, established playbook step.">Banning the command entirely.</button>
+            <button data-why="The tool was changed to remove capacity more slowly and to refuse to take a subsystem below its minimum required capacity.">The tool now removes capacity gradually and won't go below a safe minimum.</button>
+            <button data-why="Debugging billing was not the cause.">Moving billing to a separate region.</button>
+            <button data-why="DNS wasn't involved.">Lowering DNS TTLs.</button>
+          </div>
+        </div><!-- /q -->
       </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
 
-      <div class="quiz-question">
-        <div class="quiz-q-text">3. Which system design component is primarily responsible for cross-cutting business concerns like rate limiting, JWT token validation, and request routing across dozens of microservices?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,3)"><span class="opt-letter">A</span> Layer 4 Load Balancer</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,3)"><span class="opt-letter">B</span> API Gateway</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,3)"><span class="opt-letter">C</span> DNS Server</button>
-        </div>
-        <div class="quiz-explanation" id="exp-3">
-          &#10003; <strong>API Gateway.</strong> It acts as the centralized manager handling API-specific policies, authentication, and orchestration before requests reach internal teams.
-        </div>
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>A balancer that knows what's going on</h2>
+        <ul>
+          <li>Least-request balancing with passive outlier detection: any server returning 5xx errors is ejected within seconds.</li>
+          <li>Separate <code>/livez</code> and <code>/readyz</code> endpoints. A server without a database connection is never added to the pool. A database blip doesn't empty the pool.</li>
+          <li>Deploys drain servers first. WebSocket clients get a "please reconnect" message and come back spread over 20 seconds.</li>
+          <li>A managed load balancer across two availability zones. Crumb no longer owns the box that owns everything.</li>
+        </ul>
+        <p class="next-hook">Everything is balanced, healthy and green on the dashboard: average response time 180 ms. And yet support tickets say the feed "takes forever". Moazzam pulls the slowest 1% of requests and finds they take over 4 seconds.</p>
       </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="3-protocols.html"><span>Previous lesson</span><b>Protocols and APIs</b></a>
+        <a class="next" href="5-latency-throughput.html"><span>Next lesson</span><b>Latency and throughput</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
 
-      <div class="quiz-question">
-        <div class="quiz-q-text">4. What is a key benefit of a Reverse Proxy hiding internal backend server IP addresses from public clients?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,true,4)"><span class="opt-letter">A</span> It protects backend servers from direct targeted DDoS attacks and infrastructure reconnaissance.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,4)"><span class="opt-letter">B</span> It eliminates the need for database indexes.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,4)"><span class="opt-letter">C</span> It guarantees zero network latency.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-4">
-          &#10003; <strong>Infrastructure Anonymity.</strong> Attackers cannot directly target backend instances if they only interact with the public proxy facade.
-        </div>
-      </div>
-    </div>
-
-    <div id="quiz-final" style="display:none;" class="callout tip">
-      <span class="callout-icon">&#127881;</span>
-      <div id="quiz-final-text"></div>
-    </div>
-  </div>
-</section>
-
-<footer class="page-footer">
-  <div class="container">
-    <div class="meme-box" style="text-align:center;">
-      <div class="meme-label" style="justify-content:center;">&#128187; END OF NETWORKING MODULE</div>
-      <div class="meme-setup">Me explaining why our multi-region enterprise architecture needs an API gateway, L7 load balancer, and dual Nginx reverse proxy proxies:</div>
-      <div class="meme-punchline" style="margin-top:8px;">"It's for enterprise fault tolerance, bro. Not because I over-engineered it."</div>
-    </div>
-    <div class="footer-nav">
-      <a href="3-Protocols.html">&#8592; Networking & Protocols</a>
-      <a href="4-Latency-Throughput.html">Latency-Throughput &#8594;</a>
-    </div>
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
   </div>
 </footer>
 
-<button class="scroll-top" id="scroll-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Scroll to top">&#8593;</button>
-
+<script src="../assets/course.js"></script>
 <script>
-// --- UI Helpers ---
-function switchTab(btn, tabId) {
-  const container = btn.closest('.tabs');
-  container.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  container.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-  btn.classList.add('active');
-  container.querySelector('#tab-' + tabId).classList.add('active');
-}
-
-const archDescriptions = {
-  client: "<strong>Client (Browser / Mobile App):</strong> Generates the initial user request over the public internet.",
-  lb: "<strong>Load Balancer (The Traffic Cop):</strong> Distributes massive incoming volume across multiple machines to ensure high availability and prevent single-node crashes.",
-  proxy: "<strong>Reverse Proxy (The Bodyguard):</strong> Intercepts requests, terminates SSL/TLS, caches static assets, and hides internal backend IP addresses.",
-  gateway: "<strong>API Gateway (The Manager):</strong> Centralizes cross-cutting concerns like JWT authentication, rate limiting, and route orchestration across microservices."
-};
-
-function highlightArch(id) {
-  document.querySelectorAll('.arch-box').forEach(b => b.classList.remove('active'));
-  document.getElementById('box-' + id).classList.add('active');
-  document.getElementById('arch-desc').innerHTML = archDescriptions[id];
-}
-
-function copyCode(btn) {
-  const code = btn.closest('.code-block').querySelector('[data-code]');
-  navigator.clipboard.writeText(code.innerText || code.textContent).then(() => {
-    btn.textContent = 'Copied!';
-    setTimeout(() => btn.textContent = 'Copy', 2000);
-  });
-}
-
-// --- Quiz Logic ---
-let quizScore = 0, questionsAnswered = 0;
-
-function checkAnswer(btn, isCorrect, qNum) {
-  const q = btn.closest('.quiz-question');
-  if (q.querySelector('.correct')) return;
-  questionsAnswered++;
-  q.querySelectorAll('.quiz-option').forEach(o => o.disabled = true);
-  if (isCorrect) {
-    btn.classList.add('correct');
-    quizScore++;
-  } else {
-    btn.classList.add('wrong');
-    q.querySelectorAll('.quiz-option').forEach(o => {
-      if (o.getAttribute('onclick') && o.getAttribute('onclick').includes('true')) o.classList.add('correct');
-    });
+(function () {
+  const { $, log, challenge, seg } = window.Course;
+  const N = 4, WORKERS = 4, RATE = 70, DURATION = 60, BASE = 0.100, HC_AT = 4;
+  let alg = 'rr';
+  const box = $('#lb-servers');
+  for (let i = 0; i < N; i++) {
+    box.insertAdjacentHTML('beforeend', `<div class="lb-srv" id="lb-s${i}"><h4>Server ${i + 1}</h4><small id="lb-n${i}">healthy</small><div class="lb-bar"><i id="lb-b${i}" style="height:0%"></i></div><span class="share" id="lb-p${i}">0%</span> <span class="qd" id="lb-q${i}"></span></div>`);
   }
-  const exp = document.getElementById('exp-' + qNum);
-  exp.classList.add('show', isCorrect ? 'correct-exp' : 'wrong-exp');
-  document.getElementById('quiz-score-text').textContent = quizScore + ' / 4';
-  document.getElementById('quiz-q-num').textContent = questionsAnswered + ' of 4 answered';
-  document.getElementById('quiz-progress-bar').style.width = (questionsAnswered / 4 * 100) + '%';
-
-  if (questionsAnswered === 4) {
-    const final = document.getElementById('quiz-final');
-    const finalText = document.getElementById('quiz-final-text');
-    final.style.display = 'flex';
-    const msgs = [
-      'Rough start. Review the load balancing and proxy sections.',
-      'Decent attempt! A few minor details to brush up on.',
-      'Solid! You understand traffic management very well.',
-      'Perfect score! You are ready to architect production edges. Ship it.'
-    ];
-    finalText.innerHTML = '<strong>' + quizScore + '/4 &#8212;</strong> ' + msgs[quizScore];
-    final.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  function scenarioLabels() {
+    const scn = $('#lb-scn').value;
+    for (let i = 0; i < N; i++) {
+      const s = $('#lb-s' + i);
+      s.className = 'lb-srv' + (i === 2 && scn === 'slow' ? ' slow' : '') + (i === 2 && scn === 'broken' ? ' broken' : '');
+      $('#lb-n' + i).textContent = i === 2 && scn === 'slow' ? '4× slower' : i === 2 && scn === 'broken' ? 'fails instantly' : 'healthy';
+    }
   }
-}
 
-// Scroll top
-window.addEventListener('scroll', () => {
-  document.getElementById('scroll-top').classList.toggle('visible', window.scrollY > 400);
-});
+  function run() {
+    const scn = $('#lb-scn').value, hc = $('#lb-hc').checked;
+    let seed = 42;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const exp = mean => -Math.log(1 - rnd()) * mean;
+    const free = Array.from({ length: N }, () => new Array(WORKERS).fill(0));   // each server: 4 workers, one FIFO queue
+    const inflight = Array.from({ length: N }, () => []);
+    const sent = new Array(N).fill(0), maxQ = new Array(N).fill(0);
+    const lat = []; let errors = 0, total = 0, rr = 0, t = 0;
+    while (true) {
+      t += exp(1 / RATE);
+      if (t > DURATION) break;
+      total++;
+      const pool = [];
+      for (let i = 0; i < N; i++) if (!(hc && scn === 'broken' && i === 2 && t > HC_AT)) pool.push(i);
+      for (let i = 0; i < N; i++) inflight[i] = inflight[i].filter(f => f > t);
+      let s;
+      if (alg === 'rr') { s = pool[rr % pool.length]; rr++; }
+      else if (alg === 'rand') s = pool[Math.floor(rnd() * pool.length)];
+      else if (alg === 'lc') { const m = Math.min(...pool.map(i => inflight[i].length)); const tied = pool.filter(i => inflight[i].length === m); s = tied[Math.floor(rnd() * tied.length)]; }
+      else { const a = pool[Math.floor(rnd() * pool.length)], b = pool[Math.floor(rnd() * pool.length)]; s = inflight[a].length <= inflight[b].length ? a : b; }
+      sent[s]++;
+      const broken = scn === 'broken' && s === 2;
+      const service = broken ? 0.002 : exp(BASE) * (scn === 'slow' && s === 2 ? 4 : 1);
+      let w = 0; for (let k = 1; k < WORKERS; k++) if (free[s][k] < free[s][w]) w = k;
+      const start = Math.max(t, free[s][w]);
+      const finish = start + service;
+      free[s][w] = finish;
+      inflight[s].push(finish);
+      maxQ[s] = Math.max(maxQ[s], inflight[s].length);
+      if (broken) errors++; else lat.push(finish - t);
+    }
+    lat.sort((a, b) => a - b);
+    const pct = p => lat.length ? lat[Math.min(lat.length - 1, Math.floor(p * lat.length))] : 0;
+    return { sent, maxQ, total, errors, p50: pct(0.5), p99: pct(0.99), hc, scn };
+  }
+
+  const fmt = s => s >= 1 ? s.toFixed(1) + ' s' : Math.round(s * 1000) + ' ms';
+  function show(r) {
+    const most = Math.max(...r.sent);
+    for (let i = 0; i < N; i++) {
+      $('#lb-b' + i).style.height = (r.sent[i] / most * 100) + '%';
+      $('#lb-p' + i).textContent = Math.round(r.sent[i] / r.total * 100) + '% of traffic';
+      $('#lb-q' + i).textContent = `max queue ${r.maxQ[i]}`;
+      $('#lb-s' + i).classList.toggle('out', r.hc && r.scn === 'broken' && i === 2);
+    }
+    const errPct = r.errors / r.total * 100;
+    const p99 = $('#lb-p99'); p99.textContent = fmt(r.p99); p99.className = r.p99 < 1.2 ? 'good' : 'bad';
+    $('#lb-p50').textContent = fmt(r.p50);
+    const er = $('#lb-err'); er.textContent = errPct.toFixed(1) + '%'; er.className = errPct < 5 ? 'good' : 'bad';
+    const name = { rr: 'Round robin', rand: 'Random', lc: 'Least connections', p2c: 'Two choices' }[alg];
+    log($('#lb-log'), `${name}, ${$('#lb-scn').selectedOptions[0].text.toLowerCase()}${r.hc ? ', deep health check on' : ''}: p99 ${fmt(r.p99)}, errors ${errPct.toFixed(1)}%.`, r.p99 < 1.2 && errPct < 5 ? 'ok' : 'warn');
+    if (r.scn === 'slow' && r.p99 < 1.2) challenge($('#lb-ch1'), true);
+    if (r.scn === 'broken' && !r.hc && errPct > 50) challenge($('#lb-ch2'), true);
+    if (r.scn === 'broken' && errPct < 5) challenge($('#lb-ch3'), true);
+  }
+
+  seg($('#lb-alg'), v => { alg = v; });
+  $('#lb-scn').addEventListener('change', scenarioLabels);
+  $('#lb-run').addEventListener('click', () => show(run()));
+  scenarioLabels();
+})();
 </script>
 </body>
 </html>

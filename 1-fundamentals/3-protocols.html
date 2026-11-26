@@ -435,7 +435,7 @@ await fetch("/live/88/questions", { method: "POST", body: JSON.stringify({ text 
           <li>Public API stays REST, behind a CDN. Internal services started talking gRPC.</li>
           <li>The viewer in Leeds now sees answers to questions while the chef is still holding the right pan.</li>
         </ul>
-        <p class="next-hook">There are three app servers now, and long-lived connections make the load balancer behave strangely: one server is holding 4,000 WebSockets and the other two have 300 between them. And some users report being logged out mid-session.</p>
+        <p class="next-hook">There are three app servers now, and long-lived connections make the load balancer behave strangely: one server is holding 4,000 WebSockets and the other two have 300 between them. Worse, every deploy kicks a few thousand viewers out of the cook-along, and for ten minutes afterwards one request in three fails.</p>
       </div>
       <nav class="pager-nav" aria-label="Lessons">
         <a class="prev" href="2-scalability.html"><span>Previous lesson</span><b>Scalability</b></a>

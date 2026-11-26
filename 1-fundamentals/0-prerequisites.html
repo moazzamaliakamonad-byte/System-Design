@@ -1,336 +1,577 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Prerequisites & Jargon — System Design</title>
-  <meta name="description" content="Before you design Netflix, you need to speak the language. Understand nodes, clusters, stateful vs stateless, and sync vs async.">
-  <style>
-    :root {
-      --bg: #ffffff;
-      --bg-secondary: #f7f6f3;
-      --bg-tertiary: #f0efec;
-      --border: #e9e9e7;
-      --text: #1a1a1a;
-      --text-muted: #6b6b6b;
-      --accent: #2563eb;
-      --accent-light: #eff6ff;
-      --success: #16a34a;
-      --success-light: #f0fdf4;
-      --warning: #d97706;
-      --warning-light: #fffbeb;
-      --danger: #dc2626;
-      --danger-light: #fef2f2;
-      --code-bg: #1e1e2e;
-      --code-text: #cdd6f4;
-      --radius: 8px;
-      --radius-lg: 12px;
-      --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
-      --shadow-md: 0 4px 6px rgba(0,0,0,0.07), 0 2px 4px rgba(0,0,0,0.04);
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; font-size: 16px; }
-    .container { max-width: 860px; margin: 0 auto; padding: 0 24px; }
-    .topnav { border-bottom: 1px solid var(--border); padding: 14px 0; position: sticky; top: 0; background: rgba(255,255,255,0.95); backdrop-filter: blur(8px); z-index: 100; }
-    .topnav .container { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
-    .topnav a { color: var(--accent); text-decoration: none; }
-    .topnav a:hover { text-decoration: underline; }
-    .topnav .sep { color: var(--border); }
-    
-    .page-header { padding: 60px 0 48px; border-bottom: 1px solid var(--border); }
-    .badges { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-    .badge { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 10px; border-radius: 20px; border: 1px solid; }
-    .badge-beginner { color: var(--success); border-color: var(--success); background: var(--success-light); }
-    .badge-topic { color: var(--accent); border-color: var(--accent); background: var(--accent-light); }
-    .badge-time { color: var(--text-muted); border-color: var(--border); background: var(--bg-secondary); }
-    
-    h1 { font-size: 2.8em; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin-bottom: 16px; }
-    .page-subtitle { font-size: 1.2em; color: var(--text-muted); max-width: 600px; }
-    section { padding: 56px 0; border-bottom: 1px solid var(--border); }
-    section:last-of-type { border-bottom: none; }
-    h2 { font-size: 1.8em; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; }
-    h3 { font-size: 1.25em; font-weight: 600; margin-bottom: 12px; }
-    p { margin-bottom: 16px; }
-    
-    .section-label { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
-    
-    .toc { background: var(--bg-secondary); border-radius: var(--radius-lg); padding: 24px; margin: 32px 0; }
-    .toc h3 { margin-bottom: 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); font-weight: 700; }
-    .toc ol { padding-left: 20px; }
-    .toc li { margin-bottom: 8px; }
-    .toc a { color: var(--accent); text-decoration: none; font-size: 14px; }
-    .toc a:hover { text-decoration: underline; }
-    
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 20px; border-radius: var(--radius); border: none; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.15s; font-family: inherit; }
-    .btn-primary { background: var(--accent); color: white; }
-    .btn-primary:hover { background: #1d4ed8; transform: translateY(-1px); box-shadow: var(--shadow-md); }
-    .btn-secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
-    .btn-secondary:hover { background: var(--bg-secondary); }
-    .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-    
-    .callout { border-radius: var(--radius); padding: 16px 20px; margin: 20px 0; font-size: 14px; display: flex; gap: 12px; }
-    .callout-icon { font-size: 18px; flex-shrink: 0; line-height: 1.5; }
-    .callout.info { background: var(--accent-light); border: 1px solid #bfdbfe; }
-    .callout.warning { background: var(--warning-light); border: 1px solid #fde68a; }
-    .callout.tip { background: var(--success-light); border: 1px solid #bbf7d0; }
-    
-    /* Meme Style */
-    .meme-box { background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid #a855f7; border-radius: var(--radius-lg); padding: 20px 24px; margin: 32px 0; font-size: 15px; line-height: 1.6; }
-    .meme-label { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: #9333ea; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
-    .meme-setup { color: var(--text-muted); font-style: italic; margin-bottom: 8px; }
-    .meme-punchline { color: var(--text); font-weight: 700; font-family: 'JetBrains Mono','Fira Code',monospace; font-size: 14px; background: rgba(168, 85, 247, 0.1); padding: 8px 12px; border-radius: var(--radius); display: inline-block; }
-
-    /* Simulators */
-    .sim-container { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 32px; margin: 32px 0; }
-    
-    /* Sync/Async Sim */
-    .sa-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-    .sa-box { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; text-align: center; }
-    .sa-log { height: 120px; background: var(--bg-tertiary); border-radius: var(--radius); margin-top: 16px; padding: 12px; font-family: monospace; font-size: 12px; text-align: left; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-    .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(0,0,0,0.1); border-radius: 50%; border-top-color: var(--accent); animation: spin 1s ease-in-out infinite; margin-left: 8px; vertical-align: middle; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    /* Stateful Sim */
-    .state-demo { display: flex; flex-direction: column; gap: 16px; align-items: center; }
-    .server-node { background: var(--bg); border: 2px solid var(--text); padding: 20px; border-radius: var(--radius-lg); width: 100%; max-width: 300px; text-align: center; }
-    .memory-block { font-family: monospace; background: #fef08a; padding: 8px; border-radius: 4px; margin-top: 12px; min-height: 40px; display: flex; align-items: center; justify-content: center; }
-    
-    .page-footer { border-top: 1px solid var(--border); padding: 48px 0; }
-    .footer-nav { display: flex; justify-content: space-between; margin-top: 32px; gap: 16px; }
-    .footer-nav a { display: flex; align-items: center; gap: 8px; color: var(--accent); text-decoration: none; font-weight: 500; font-size: 14px; padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--radius); transition: all 0.15s; }
-    .footer-nav a:hover { background: var(--accent-light); border-color: var(--accent); }
-    
-    .encouragement { background: linear-gradient(135deg, #eff6ff 0%, #f0fdf4 100%); border: 1px solid #bfdbfe; border-radius: var(--radius-lg); padding: 32px; text-align: center; margin: 48px 0; }
-    .encouragement h3 { color: #1e3a8a; margin-bottom: 12px; }
-    .encouragement p { color: #3b82f6; font-size: 15px; max-width: 600px; margin: 0 auto; }
-
-    @media (max-width: 640px) { h1 { font-size: 2em; } .sa-grid { grid-template-columns: 1fr; } .footer-nav { flex-direction: column; } }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Words You Need | System Design Notes</title>
+<meta name="description" content="Start here. Clients, servers, nodes and clusters, state, sync vs async, and the speed of memory vs disk vs network, learned by following one tiny startup's first day.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .srv-row { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+  .srv { border: 1.5px solid var(--rule-strong); border-radius: var(--r); background: var(--surface); padding: 12px 14px; transition: border-color .2s, box-shadow .2s; }
+  .srv.hit { border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-soft); }
+  .srv h4 { margin: 0 0 6px; font-size: .95rem; }
+  .srv .mem { font: .8rem/1.5 var(--mono); color: var(--muted); min-height: 2.6em; }
+  .shared { margin-top: 12px; border: 1.5px dashed var(--rule-strong); border-radius: var(--r); padding: 10px 14px; font: .8rem var(--mono); color: var(--muted); background: var(--surface); }
+  .shared.on { border-color: var(--violet); color: var(--ink); }
+  .lane { display: grid; grid-template-columns: 90px minmax(0,1fr); align-items: center; gap: 10px; margin: 8px 0; font-size: .85rem; }
+  .lane-track { position: relative; height: 26px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+  .lane-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; font: 700 .72rem/20px var(--mono); padding: 0 6px; color: #fff; white-space: nowrap; overflow: hidden; }
+  .bar-user { background: var(--amber); } .bar-work { background: var(--teal); } .bar-q { background: var(--violet); }
+  .scale-tbl td:nth-child(3) { font-weight: 700; }
+</style>
 </head>
-<body>
-<nav class="topnav">
-  <div class="container">
-    <a href="../index.html">&#127968; Home</a>
-    <span class="sep">&#8250;</span>
-    <a href="#">1. Fundamentals</a>
-    <span class="sep">&#8250;</span>
-    <span>Prerequisites & Jargon</span>
-  </div>
-</nav>
+<body data-page="prerequisites">
+<a class="skip" href="#main">Skip to the lesson</a>
 
-<header class="page-header">
-  <div class="container">
-    <div class="badges">
-      <span class="badge badge-topic">Fundamentals</span>
-      <span class="badge badge-beginner">Start Here</span>
-      <span class="badge badge-time">&#9201; ~10 min read</span>
-    </div>
-    <h1>Prerequisites & Jargon</h1>
-    <p class="page-subtitle">
-      Before we scale databases across continents, we need to speak the same language. Here are the core concepts and vocabulary used throughout every system design module.
-    </p>
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Fundamentals</a> / Lesson 0</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">00</div>
+  <div>
+    <p class="lesson-kicker">Fundamentals, lesson 0 of 10. Start here.</p>
+    <h1>The words you need</h1>
+    <p class="lesson-dek">Every system design conversation uses the same dozen words. Most people learn them by nodding along in meetings. You'll learn them on the day Crumb, a recipe app, runs on one laptop, before that stops working.</p>
+    <ul class="lesson-facts">
+      <li><b>15 min</b> read</li>
+      <li>No prerequisites</li>
+      <li>You'll leave able to follow any architecture diagram in this course</li>
+    </ul>
   </div>
 </header>
 
-<div class="container">
-  <div class="meme-box">
-    <div class="meme-label">&#128128; LOOKS INSIDE</div>
-    <div class="meme-setup">Me confidently nodding in a meeting about deploying a "multi-node asynchronous stateless cluster"...</div>
-    <div class="meme-punchline">"I have no idea what any of those words mean."</div>
-  </div>
-
-  <nav class="toc">
-    <h3>&#128203; On this page</h3>
-    <ol>
-      <li><a href="#nodes">1. Nodes, Instances & Clusters</a></li>
-      <li><a href="#state">2. Stateful vs. Stateless (The Amnesia Test)</a></li>
-      <li><a href="#sync">3. Synchronous vs. Asynchronous (Blocking vs Non-Blocking)</a></li>
-      <li><a href="#storage">4. Memory (RAM) vs. Disk</a></li>
-    </ol>
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">Day one at Crumb</a></li>
+        <li><a href="#request">One request, start to finish</a></li>
+        <li><a href="#nodes">Nodes, clusters, and why</a></li>
+        <li><a href="#state">State: who remembers you</a></li>
+        <li><a href="#async">Sync vs async</a></li>
+        <li><a href="#speed">How slow is slow</a></li>
+        <li><a href="#incident">Incident: Knight Capital</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">More words</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
   </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>Day one at Crumb</h2>
+      <p class="lede">Crumb started as a weekend project. Moazzam wanted a place to keep family recipes with short videos of how they're actually made, because "a pinch of salt" means something different to everyone. The cofounder thought other people might want the same thing. Version one is a Python app, a database file, and a laptop on a desk.</p>
+
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#general</span><span class="when">Saturday, 19:02</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>19:02</time></div><div class="say"><p>posted the link in the family group. and the college group. and the running club</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>19:03</time></div><div class="say"><p>The link to my laptop?</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>19:03</time></div><div class="say"><p>the link to Crumb</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>19:03</time></div><div class="say"><p>Those are the same thing right now.</p></div></div>
+          <div class="chat-note">two hours later</div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>21:14</time></div><div class="say"><p>people are saying it's down?? my aunt says "the page is just white"</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>21:16</time></div><div class="say"><p>I closed the lid to go eat dinner. The laptop went to sleep. Crumb went to sleep with it.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>21:16</time></div><div class="say"><p>can we make it not do that</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>21:17</time></div><div class="say"><p>Yes. That's going to be the next couple of years of my life.</p></div></div>
+        </div>
+      </div>
+
+      <p>That's a real system design problem, in miniature. One machine did everything, so when it stopped, everything stopped. Every lesson in this course is about a more sophisticated version of the same question: what happens when a part stops, slows down or gets overwhelmed? To talk about that, you need the vocabulary first.</p>
+    </section>
+
+    <section id="request">
+      <h2>One request, start to finish</h2>
+      <p>When the cofounder's aunt opens a Crumb recipe on her phone, a surprising amount happens in about a quarter of a second. Here's the whole trip, with the words you'll see in every lesson.</p>
+
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 300" role="img" aria-labelledby="r1t">
+          <title id="r1t">A phone sends a request: first a DNS lookup turns crumb.app into an IP address, then an HTTP request goes over the internet to the server, which asks the database, then returns a response.</title>
+          <defs><marker id="ra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker>
+          <marker id="rat" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head-teal"/></marker></defs>
+          <rect x="20" y="110" width="110" height="80" rx="12" class="n-amber"/><text x="75" y="146" class="t-b mid">Client</text><text x="75" y="166" class="t-s mid">phone browser</text>
+          <rect x="190" y="20" width="140" height="56" rx="10" class="n-soft"/><text x="260" y="44" class="t-b mid">DNS</text><text x="260" y="62" class="t-s mid">name → IP address</text>
+          <path d="M100 110 C 120 70, 150 50, 186 48" class="l dash" marker-end="url(#ra)"/><text x="104" y="70" class="t-s">1</text>
+          <path d="M130 150 H 300" class="l-teal" marker-end="url(#rat)"/><text x="215" y="140" class="t-teal mid">2  HTTP request</text>
+          <text x="215" y="172" class="t-s mid">GET /recipes/41</text>
+          <ellipse cx="350" cy="150" rx="48" ry="34" class="n-soft"/><text x="350" y="154" class="t-m mid">internet</text>
+          <path d="M398 150 H 480" class="l-teal" marker-end="url(#rat)"/>
+          <rect x="484" y="105" width="130" height="90" rx="12" class="n-teal"/><text x="549" y="140" class="t-b mid">Server</text><text x="549" y="160" class="t-s mid">runs the app code</text><text x="549" y="176" class="t-s mid">(Moazzam's laptop)</text>
+          <path d="M614 135 H 660" class="l" marker-end="url(#ra)"/><path d="M660 165 H 618" class="l" marker-end="url(#ra)"/><text x="637" y="128" class="t-s mid">3</text>
+          <rect x="664" y="110" width="80" height="80" rx="12" class="n"/><text x="704" y="146" class="t-b mid">DB</text><text x="704" y="164" class="t-s mid">recipes</text>
+          <path d="M549 195 C 540 260, 200 270, 90 194" class="l-green" marker-end="url(#ra)"/><text x="330" y="262" class="t-green mid">4  HTTP response: 200 OK, the recipe page</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> Four hops: look up the address, send the request, the server asks the database, the response comes back. Every system in this course is this picture with more boxes added.</figcaption>
+      </figure>
+
+      <dl class="defs">
+        <dt>Client</dt><dd>Whatever asks for something: a browser, a mobile app, or another server. Clients start conversations.</dd>
+        <dt>Server</dt><dd>A program that waits for requests and answers them. Also used loosely for the machine it runs on.</dd>
+        <dt>Request / response</dt><dd>One question and one answer. On the web that's usually HTTP: a method (<code>GET</code>, <code>POST</code>), a path (<code>/recipes/41</code>), and a status code back (<code>200</code> fine, <code>404</code> not found, <code>500</code> the server broke).</dd>
+        <dt>DNS</dt><dd>The internet's phonebook. Turns <code>crumb.app</code> into an IP address like <code>203.0.113.7</code>. Usually cached, so it only costs time on the first visit.</dd>
+        <dt>Database</dt><dd>The program that stores data safely on disk and lets you query it. The server is the cook; the database is the pantry.</dd>
+        <dt>Latency</dt><dd>How long one request takes, start to finish. Measured in milliseconds (ms).</dd>
+        <dt>Throughput</dt><dd>How many requests the system handles per second (often written <em>QPS</em> or <em>RPS</em>).</dd>
+      </dl>
+      <p>The protocols behind arrows 1, 2 and 4 get a <a href="3-protocols.html">whole lesson</a> later. For now, the shape is what matters.</p>
+    </section>
+
+    <section id="nodes">
+      <h2>Nodes, clusters, and why you'd want more than one</h2>
+      <p>A <strong>node</strong> (or <strong>instance</strong>) is one running machine, physical or virtual. When cloud people say "spin up three instances", they mean rent three computers. A <strong>cluster</strong> is several nodes working on the same job, set up so that from the outside they look like one service.</p>
+
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 220" role="img" aria-labelledby="n1t">
+          <title id="n1t">Left: one node, a single point of failure. Right: a cluster of three nodes behind a load balancer; when one fails, the other two keep serving.</title>
+          <defs><marker id="na" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <text x="140" y="26" class="t-b mid">One node</text>
+          <rect x="40" y="60" width="60" height="40" rx="8" class="n-amber"/><text x="70" y="85" class="t-s mid">users</text>
+          <path d="M100 80 H 160" class="l" marker-end="url(#na)"/>
+          <rect x="164" y="50" width="100" height="60" rx="10" class="n-red"/><text x="214" y="78" class="t-b mid">laptop</text><text x="214" y="96" class="t-s mid">asleep</text>
+          <text x="140" y="150" class="t-red mid">one failure = total outage</text>
+          <text x="140" y="170" class="t-s mid">a "single point of failure" (SPOF)</text>
+          <path d="M330 20 V 200" class="l-faint dash"/>
+          <text x="560" y="26" class="t-b mid">A cluster</text>
+          <rect x="380" y="90" width="60" height="40" rx="8" class="n-amber"/><text x="410" y="115" class="t-s mid">users</text>
+          <path d="M440 110 H 480" class="l" marker-end="url(#na)"/>
+          <rect x="484" y="85" width="90" height="50" rx="10" class="n-violet"/><text x="529" y="108" class="t-b mid">load</text><text x="529" y="124" class="t-b mid">balancer</text>
+          <path d="M574 100 L 630 58" class="l" marker-end="url(#na)"/><path d="M574 110 H 630" class="l-red dash"/><path d="M574 120 L 630 162" class="l" marker-end="url(#na)"/>
+          <rect x="634" y="38" width="100" height="40" rx="8" class="n-green"/><text x="684" y="63" class="t mid">node 1</text>
+          <rect x="634" y="90" width="100" height="40" rx="8" class="n-red"/><text x="684" y="115" class="t mid">node 2 ✗</text>
+          <rect x="634" y="142" width="100" height="40" rx="8" class="n-green"/><text x="684" y="167" class="t mid">node 3</text>
+          <text x="560" y="206" class="t-green mid">one failure = a third less capacity</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> The load balancer in the middle is what makes three machines look like one. It has its own <a href="4-load-balancing.html">lesson</a>. Notice it could become the new single point of failure. Spotting the next SPOF is a skill you'll practise all course.</figcaption>
+      </figure>
+
+      <p>Clusters buy you two things, and it's worth keeping them separate in your head:</p>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal"><h4>Capacity</h4><p>Three nodes can serve roughly three times the traffic of one. This is <em>horizontal scaling</em>, the subject of <a href="2-scalability.html">lesson 2</a>.</p></div>
+        <div class="panel" data-tone="green"><h4>Survival</h4><p>When one node dies, the others carry on. This is <em>redundancy</em>, the subject of <a href="6-fault-tolerance.html">lesson 6</a>.</p></div>
+      </div>
+      <p>There's a catch hiding in "looks like one service from outside". It only works if any node can answer any request. That depends on where you keep <em>state</em>.</p>
+    </section>
+
+    <section id="state">
+      <h2>State: who remembers you?</h2>
+      <p><strong>State</strong> is anything the system has to remember between requests: that you're logged in, what's in your shopping cart, which step of a form you're on. The question that shapes almost every architecture is <em>where</em> that memory lives.</p>
+      <div class="grid-2">
+        <div class="panel" data-tone="amber"><span class="tag">stateful server</span><p>The server keeps your session in its own memory. Fast and simple. But your session exists on <em>that</em> machine only. Get sent to a different node, or let this one restart, and you've been forgotten.</p></div>
+        <div class="panel" data-tone="teal"><span class="tag">stateless server</span><p>The server keeps nothing between requests. Your session lives in a shared store (a database or Redis), or in a signed token you send with every request. Any node can handle you, and nodes can come and go freely.</p></div>
+      </div>
+      <p>Try it. Two Crumb servers sit behind a load balancer that sends each request to the next server in turn.</p>
+
+      <div class="sim" id="statesim">
+        <div class="sim-head">
+          <h3>The logout mystery</h3>
+          <p>Log in, then browse. The load balancer alternates between Server A and Server B.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> with sessions stored in each server's memory, how many page views do you get before Crumb forgets who you are?</p>
+        <div class="sim-stage">
+          <div class="srv-row">
+            <div class="srv" id="srv-a"><h4>Server A</h4><div class="mem" id="mem-a">memory: (empty)</div></div>
+            <div class="srv" id="srv-b"><h4>Server B</h4><div class="mem" id="mem-b">memory: (empty)</div></div>
+          </div>
+          <div class="shared" id="shared">shared session store: not in use</div>
+        </div>
+        <div class="sim-controls">
+          <div class="seg" id="state-mode" role="group" aria-label="Where sessions live">
+            <button type="button" data-value="local" aria-pressed="true">Sessions in server memory</button>
+            <button type="button" data-value="shared" aria-pressed="false">Sessions in a shared store</button>
+          </div>
+          <button class="btn btn-primary" type="button" id="st-login">Log in as Moazzam</button>
+          <button class="btn" type="button" id="st-browse">Open another recipe</button>
+          <button class="btn" type="button" id="st-restart">Restart Server A</button>
+        </div>
+        <div class="sim-readout">
+          <div><span>Signed in?</span><b id="st-who">no</b></div>
+          <div><span>Page views in a row</span><b id="st-streak">0</b></div>
+          <div><span>Surprise logouts</span><b id="st-lost">0</b></div>
+        </div>
+        <div class="challenge" id="st-ch"><span class="challenge-mark"></span><div><b>Challenge: five pages without a surprise logout,</b> including one restart of Server A in the middle.</div></div>
+        <ul class="sim-log" id="st-log" aria-live="polite"><li class="info">Two servers, round-robin load balancing. Nobody is logged in.</li></ul>
+      </div>
+
+      <p>This exact bug shows up in <a href="4-load-balancing.html">lesson 4</a>, at a much worse time. The usual fix is the one you just used: make the app servers stateless and push state into something built to share it. That one decision is what makes the next few lessons possible.</p>
+    </section>
+
+    <section id="async">
+      <h2>Synchronous vs asynchronous</h2>
+      <p>When Moazzam uploads a recipe video, Crumb has to compress it into three sizes for different screens. That takes about eight seconds. The question is whether the person uploading has to stare at a spinner for those eight seconds.</p>
+      <dl class="defs">
+        <dt>Synchronous</dt><dd>The caller waits until the work is done, then gets the result. Like a phone call: you hold the line until you get an answer.</dd>
+        <dt>Asynchronous</dt><dd>The caller hands the work off and gets an immediate "got it". The work happens later, often on a different machine, and the result arrives some other way. Like leaving a voicemail.</dd>
+        <dt>Queue</dt><dd>The usual way to hand work off. One part of the system puts jobs in; <em>workers</em> take them out and do them. The queue absorbs bursts: if 500 videos arrive at once, they wait their turn instead of crashing the server.</dd>
+      </dl>
+
+      <div class="sim" id="asyncsim">
+        <div class="sim-head">
+          <h3>Upload a recipe video</h3>
+          <p>Compression takes 8 seconds of work either way. What changes is who waits for it.</p>
+        </div>
+        <div class="sim-stage">
+          <div class="lane"><span>Uploader</span><div class="lane-track"><div class="lane-bar bar-user" id="ln-user" style="left:0;width:0"></div></div></div>
+          <div class="lane"><span>Web server</span><div class="lane-track"><div class="lane-bar bar-work" id="ln-web" style="left:0;width:0"></div></div></div>
+          <div class="lane"><span>Queue</span><div class="lane-track"><div class="lane-bar bar-q" id="ln-q" style="left:0;width:0"></div></div></div>
+          <div class="lane"><span>Worker</span><div class="lane-track"><div class="lane-bar bar-work" id="ln-worker" style="left:0;width:0"></div></div></div>
+          <p class="figcap" id="ln-cap">Pick a style and upload.</p>
+        </div>
+        <div class="sim-controls">
+          <button class="btn" type="button" id="up-sync">Upload synchronously</button>
+          <button class="btn btn-primary" type="button" id="up-async">Upload through a queue</button>
+        </div>
+        <div class="sim-readout">
+          <div><span>Uploader waited</span><b id="up-wait">–</b></div>
+          <div><span>Web server busy for</span><b id="up-busy">–</b></div>
+          <div><span>Video ready after</span><b id="up-ready">–</b></div>
+        </div>
+        <div class="challenge" id="up-ch"><span class="challenge-mark"></span><div><b>Challenge: answer the uploader in under half a second,</b> without making the compression any faster.</div></div>
+      </div>
+
+      <p>Notice that async didn't make the video ready sooner. It got <em>slightly</em> later. What it bought is that the uploader and the web server are both free almost immediately. The web server can take the next request instead of babysitting a compression job. That trade (a short delay on the result, in exchange for a fast response and a calm server) is behind every "we'll email you when it's ready" you've ever seen.</p>
+      <p class="aside">The catch with async: the user's "success" now means "we accepted it", not "it's done". If the worker fails at second 6, someone has to notice, retry, or tell the user. Async moves complexity; it doesn't delete it.</p>
+    </section>
+
+    <section id="speed">
+      <h2>How slow is slow?</h2>
+      <p>The last piece of vocabulary is a feel for speed. Memory (RAM) is fast and forgets everything when the power goes. Disk is slower and remembers. The network is slower still, and its speed is limited by physics. The gaps between these aren't 2× or 3×. They're thousands of times.</p>
+      <p>Nanoseconds are hard to feel, so here's the classic trick: pretend one CPU cycle-ish operation takes one second, and scale everything else by the same factor.</p>
+
+      <div class="tablewrap">
+        <table class="scale-tbl">
+          <thead><tr><th>Operation</th><th class="num">Real time</th><th class="num">If an L1 cache read took 1 second</th></tr></thead>
+          <tbody>
+            <tr><td>Read from CPU cache (L1)</td><td class="num">~1 ns</td><td class="num">1 second</td></tr>
+            <tr><td>Read from main memory (RAM)</td><td class="num">~100 ns</td><td class="num">about 2 minutes</td></tr>
+            <tr><td>Random read from an NVMe SSD</td><td class="num">~20–100 µs</td><td class="num">6 hours to 1 day</td></tr>
+            <tr><td>Round trip within one data center</td><td class="num">~0.5 ms</td><td class="num">6 days</td></tr>
+            <tr><td>Random read from a spinning hard disk</td><td class="num">~10 ms</td><td class="num">4 months</td></tr>
+            <tr><td>Round trip Virginia ↔ Frankfurt</td><td class="num">~90 ms</td><td class="num">3 years</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Three practical rules fall out of this table, and you'll lean on them constantly:</p>
+      <ul>
+        <li><strong>Anything in memory is effectively free</strong> next to anything on the network. That's why caches exist.</li>
+        <li><strong>Network round trips are the expensive unit.</strong> One request that fetches 50 things beats 50 requests that fetch one each.</li>
+        <li><strong>Distance is a cost you can't optimise away.</strong> Light in fibre takes about 5 ms per 1,000 km. Users far from your servers will always wait longer, which is why Crumb eventually opens a European region (and meets the <a href="7-cap-theorem.html">CAP theorem</a>).</li>
+      </ul>
+      <p>Exact numbers change with hardware, so treat them as orders of magnitude. The <a href="5-latency-throughput.html">latency lesson</a> goes much deeper.</p>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">SEC ENFORCEMENT RECORD</span>
+          <h3>Knight Capital: one node out of eight</h3>
+          <span class="incident-date">1 Aug 2012</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Duration</dt><dd>~45 minutes</dd></div>
+          <div><dt>Unintended trades</dt><dd>~4 million</dd></div>
+          <div><dt>Loss</dt><dd>~$460 million</dd></div>
+          <div><dt>Servers involved</dt><dd>8, one different</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>Knight Capital was one of the largest stock-trading firms in the US. Ahead of a new exchange programme, it deployed new order-routing code to its cluster of eight servers. A technician copied the new code to seven of them. The eighth kept the old code.</p>
+          <p>The new code reused a configuration flag that had once switched on a long-dead feature called "Power Peg". On seven servers the flag meant the new feature. On the eighth, it woke up the old one, which started sending orders it had no logic to stop. In about 45 minutes it executed roughly four million trades, and Knight lost around $460 million. The firm needed an emergency rescue and was acquired within a year.</p>
+          <p>For our vocabulary: a cluster is only "several machines acting as one" if every node is the same. The load balancer in front can't tell that node 8 is different. It sends requests there like anywhere else.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> nodes in a cluster must be interchangeable. Deploy the same artifact everywhere, automatically, and verify it. "Mostly the same" servers behave like a different system on every eighth request.</p>
+        <p class="incident-src">Source: US Securities and Exchange Commission, Administrative Proceeding File No. 3-15570 (2013).</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <p>System designers estimate constantly, before building anything, to find out which problems are real. Try one.</p>
+      <div class="puzzle" data-answer="3.5" data-unit="requests per second">
+        <h3>Does Crumb even need more than a laptop?</h3>
+        <p>A month in, Crumb has 10,000 people using it each day. Each of them makes about 30 requests per visit (pages, images, a few API calls) and visits once a day. On average, how many requests per second does the server handle?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">10,000 users × 30 requests      = 300,000 requests/day
+seconds in a day                = 86,400  (call it 100,000)
+300,000 ÷ 86,400               ≈ 3.5 requests/second</div>
+            <p>About 3.5 requests per second, on average. A single modest server can handle hundreds or thousands. The laptop's problem was never <em>capacity</em>. It was being <em>one machine that goes to sleep</em>.</p>
+            <p>Two habits worth stealing from this: round a day to 100,000 seconds (it's 86,400, close enough), and remember that traffic isn't flat. Peaks are often 3 to 10 times the average, so plan for roughly 10 to 35 requests per second at dinner time. Still tiny.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>More words you'll hear</h2>
+      <details class="deep">
+        <summary>Concurrency vs parallelism</summary>
+        <div class="deep-body">
+          <p><strong>Concurrency</strong> is dealing with many things at once: a server juggling 1,000 open connections, switching between them while each waits on the database. <strong>Parallelism</strong> is doing many things at the same instant, which needs multiple CPU cores. A single-core server can be highly concurrent and not parallel at all. Most web servers are limited by waiting (I/O), so concurrency matters more than raw parallelism.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Idempotent</summary>
+        <div class="deep-body">
+          <p>An operation is idempotent if doing it twice has the same effect as doing it once. "Set seat 12 to Moazzam" is idempotent. "Charge the card $20" is not. This matters because networks make you retry: if a request times out, you can't tell whether it failed or the response got lost. Retrying a non-idempotent operation can charge someone twice. The usual fix is an <em>idempotency key</em>, a unique ID the server uses to recognise and ignore a duplicate.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Functional vs non-functional requirements</summary>
+        <div class="deep-body">
+          <p><strong>Functional</strong> requirements are what the system does: users can upload a recipe, like it, book a class. <strong>Non-functional</strong> requirements are how well it does them: pages load in under 300 ms, the site is up 99.9% of the time, no booking is ever lost. System design is mostly about the non-functional ones, because they're what force architecture decisions.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Availability "nines"</summary>
+        <div class="deep-body">
+          <p>Uptime is quoted in nines. 99% sounds high and allows 3.65 days of downtime a year. 99.9% allows 8.8 hours. 99.99% allows 53 minutes. 99.999% allows about 5 minutes. Each extra nine is roughly ten times harder and more expensive. Crumb on a laptop that sleeps through every dinner is somewhere near 90%.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: stateful vs stateless</h2>
+      <p>The difference from the simulator, in a few lines of Python using Flask. The first version is what Crumb ran on the laptop. The second is what lets it run on more than one machine.</p>
+<pre class="code" data-lang="python"># Stateful: sessions live in this process's memory.
+# Works on one server. Breaks the moment there are two, or this one restarts.
+sessions = {}
+
+@app.post("/login")
+def login():
+    token = secrets.token_urlsafe(32)
+    sessions[token] = request.form["user_id"]
+    return {"token": token}
+
+@app.get("/me")
+def me():
+    user = sessions.get(request.headers["Authorization"])
+    return {"user": user} if user else ("Not logged in", 401)</pre>
+<pre class="code" data-lang="python"># Stateless: the server remembers nothing. Sessions live in Redis,
+# which every server can reach. Restart any server, add ten more: nobody notices.
+store = redis.Redis(host="sessions.internal")
+
+@app.post("/login")
+def login():
+    token = secrets.token_urlsafe(32)
+    store.set(f"session:{token}", request.form["user_id"], ex=60 * 60 * 24 * 30)
+    return {"token": token}
+
+@app.get("/me")
+def me():
+    user = store.get(f"session:{request.headers['Authorization']}")
+    return {"user": user.decode()} if user else ("Not logged in", 401)</pre>
+      <p>Same logic, same three lines of real work. The only change is <em>where</em> the dictionary lives, and that change is the difference between an app that runs on one machine and one that can run on a hundred.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <p>The first five minutes of a system design interview use exactly this lesson's vocabulary. Strong candidates spend them asking questions and estimating before drawing anything.</p>
+      <div class="grid-2">
+        <div class="panel" data-tone="green">
+          <h4>Sounds strong</h4>
+          <ul>
+            <li>"Before I design anything: how many daily users, and how many requests each? That gives us average and peak QPS."</li>
+            <li>"I'll keep the app servers stateless and put sessions in a shared store, so we can add servers freely."</li>
+            <li>"Video processing should be async through a queue, so uploads return fast."</li>
+          </ul>
+        </div>
+        <div class="panel" data-tone="red">
+          <h4>Raises flags</h4>
+          <ul>
+            <li>Drawing twenty boxes before asking a single question about scale.</li>
+            <li>Using "scalable" and "highly available" without saying what number they mean.</li>
+            <li>Putting slow work (emails, video encoding, reports) inside the request the user is waiting on.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">Crumb adds a second server behind a load balancer. Users start getting logged out at random. What's the most likely cause?</p>
+          <div class="q-options">
+            <button data-why="Two servers don't make the network slower in a way that causes logouts.">The network is too slow with two servers.</button>
+            <button data-why="The database stores recipes fine. Logouts point at where the session lives, not the database.">The database can't handle two servers.</button>
+            <button data-why="Each server remembers only its own logins. When the load balancer sends you to the other one, you're a stranger.">Sessions are stored in each server's memory, so the other server doesn't know you.</button>
+            <button data-why="Load balancers don't log users out. They just pick a server.">The load balancer is deleting sessions.</button>
+          </div>
+        </div><!-- /q -->
+
+        <div class="q" data-answer="1">
+          <p class="q-text">Which task is the best candidate for asynchronous processing through a queue?</p>
+          <div class="q-options">
+            <button data-why="The user is waiting to see the recipe. That needs a direct, synchronous answer.">Loading a recipe page the user just tapped.</button>
+            <button data-why="Nobody needs the welcome email within the same second as signup, and the email provider might be slow. Hand it off.">Sending a welcome email after signup.</button>
+            <button data-why="The app has to know right now whether the password is correct before it can respond.">Checking a password at login.</button>
+            <button data-why="The user is waiting for the results. Search usually needs to answer directly.">Returning search results.</button>
+          </div>
+        </div><!-- /q -->
+
+        <div class="q" data-answer="3">
+          <p class="q-text">Roughly how much slower is a network round trip between Virginia and Frankfurt than reading from RAM?</p>
+          <div class="q-options">
+            <button data-why="RAM is about 100 ns. The round trip is about 90 ms. That's far more than 10×.">About 10 times slower.</button>
+            <button data-why="Still too small. Divide 90 ms by 100 ns.">About 1,000 times slower.</button>
+            <button data-why="Closer, but 90,000,000 ns ÷ 100 ns is about 900,000.">About 10,000 times slower.</button>
+            <button data-why="90 ms ÷ 100 ns ≈ 900,000. This is why one network call can cost more than a million memory reads.">Close to a million times slower.</button>
+          </div>
+        </div><!-- /q -->
+
+        <div class="q" data-answer="0">
+          <p class="q-text">Knight Capital ran a cluster of eight servers, and one of them had old code. Why didn't the cluster just route around the bad one?</p>
+          <div class="q-options">
+            <button data-why="Nothing was 'down'. The eighth server was healthy by every check; it was just doing the wrong thing. Clusters assume nodes are interchangeable.">The bad server looked perfectly healthy, and a cluster assumes every node is the same.</button>
+            <button data-why="The problem lasted about 45 minutes. Speed of failover wasn't the issue; detecting that a node was wrong was.">The cluster detected it, but failover took several days.</button>
+            <button data-why="There were eight servers. The issue was that one of them differed from the rest.">There was only one server, so there was nothing to route to.</button>
+            <button data-why="Load balancers don't inspect business logic. They route by health and load.">The load balancer routed all traffic to the bad server on purpose.</button>
+          </div>
+        </div><!-- /q -->
+
+        <div class="q" data-answer="2">
+          <p class="q-text">Crumb is at 99% uptime. The cofounder wants to advertise "99.99%". How much downtime per year is that, compared with now?</p>
+          <div class="q-options">
+            <button data-why="99% allows about 3.65 days a year. 99.99% allows about 53 minutes. That's not a halving.">About half as much downtime.</button>
+            <button data-why="99.9% is about 8.8 hours. 99.99% is ten times stricter than that.">About 9 hours a year instead of 3.65 days.</button>
+            <button data-why="From 3.65 days down to about 53 minutes a year, roughly a hundred times less. Each extra nine is about ten times harder.">About 53 minutes a year instead of about 3.65 days.</button>
+            <button data-why="That's closer to five nines (99.999%).">About 5 minutes a year instead of about 3.65 days.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Crumb leaves the laptop</h2>
+        <ul>
+          <li>The app moved to a small cloud server for about $12 a month. It doesn't sleep when anyone eats dinner.</li>
+          <li>Sessions moved out of the app's memory, so a restart no longer logs everyone out.</li>
+          <li>Video compression runs from a queue. Uploads return in a quarter of a second, and a little "processing" badge sits on the video for a few seconds.</li>
+          <li>The database is still one SQLite file on that server, holding recipes, comments, likes and every video. Moazzam is aware this is a problem.</li>
+        </ul>
+        <p class="next-hook">Three weeks later the SQLite file is 9 GB. A backup takes forty minutes and locks the site while it runs. Something has to be split up, and the first question is what kind of database each piece of Crumb actually needs.</p>
+      </div>
+
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../index.html"><span>Back to</span><b>Course map</b></a>
+        <a class="next" href="1-storage.html"><span>Next lesson</span><b>Storage</b></a>
+      </nav>
+    </section>
+  </main>
 </div>
 
-<!-- SECTION 1: NODES -->
-<section id="nodes">
-  <div class="container">
-    <p class="section-label">The Physical Hardware</p>
-    <h2>1. Nodes, Instances & Clusters</h2>
-    <p>System design uses a lot of fancy words to describe what is essentially just a computer sitting in a dark room.</p>
-    
-    <ul style="padding-left: 20px; margin-bottom: 24px;">
-      <li><strong>Node / Instance:</strong> A single running server (a computer). When someone says "spin up a new node" or "reboot the EC2 instance", they just mean turn on one computer.</li>
-      <li><strong>Cluster:</strong> A group of Nodes working together as a team. To the outside world, a cluster looks like one giant, powerful computer. If one node in the cluster dies, the others pick up the slack.</li>
-      <li><strong>Client:</strong> The thing asking for data. This is usually your web browser (Chrome), your mobile app, or another server.</li>
-      <li><strong>Server:</strong> The thing providing the data. It literally "serves" you what you asked for.</li>
-    </ul>
-  </div>
-</section>
-
-<!-- SECTION 2: STATEFUL VS STATELESS -->
-<section id="state">
-  <div class="container">
-    <p class="section-label">Memory and Scalability</p>
-    <h2>2. Stateful vs. Stateless</h2>
-    <p>This is the secret to scaling web servers. "State" is just a fancy word for "memory" or "data about the current user."</p>
-
-    <div class="callout tip">
-      <span class="callout-icon">&#129417;</span>
-      <div>
-        <strong>Stateful (The Elephant):</strong> The server remembers you between requests. If you log in on Request 1, the server stores your user ID in its own local RAM. When you make Request 2, it knows who you are.<br><br>
-        <strong>Stateless (The Goldfish):</strong> The server has amnesia. Every single request is treated as a brand new interaction. If you want the server to know you are logged in, you must send your ID/Token with <em>every single request</em>.
-      </div>
-    </div>
-
-    <p><strong>Why does this matter?</strong> If your system is <em>Stateful</em>, and Node A remembers you, what happens when Node A crashes? You get logged out. If your system is <em>Stateless</em>, any node (Node A, B, or C) can handle your request because the node doesn't need to remember you. This makes scaling infinitely easier.</p>
-
-    <div class="sim-container" style="padding: 24px;">
-      <h3 style="text-align: center; margin-bottom: 20px;">The Amnesia Simulator</h3>
-      <div class="sa-grid">
-        <div class="sa-box">
-          <h4 style="margin-bottom: 12px;">Stateful Server</h4>
-          <button class="btn btn-primary" onclick="statefulReq()">Say Hello</button>
-          <div class="server-node" style="margin: 16px auto 0;">
-            Local RAM
-            <div class="memory-block" id="state-mem">Empty</div>
-          </div>
-        </div>
-        <div class="sa-box">
-          <h4 style="margin-bottom: 12px;">Stateless Server</h4>
-          <button class="btn btn-secondary" onclick="statelessReq()">Say Hello</button>
-          <div class="server-node" style="margin: 16px auto 0;">
-            Local RAM
-            <div class="memory-block" style="background:#e5e7eb;">Always Empty</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 3: SYNC VS ASYNC -->
-<section id="sync">
-  <div class="container">
-    <p class="section-label">Communication</p>
-    <h2>3. Synchronous vs. Asynchronous</h2>
-    <p>How do computers talk to each other? Just like humans, they have two methods:</p>
-
-    <ul style="padding-left: 20px; margin-bottom: 24px;">
-      <li><strong>Synchronous (Blocking):</strong> Like a phone call. I talk, you listen. I ask you a question, and I <em>wait on the line doing nothing</em> until you give me the answer. If you take 10 seconds to answer, I am blocked for 10 seconds.</li>
-      <li><strong>Asynchronous (Non-Blocking):</strong> Like a text message. I ask you a question, hit send, and go make a sandwich. You can reply whenever you finish processing it. My life is not blocked waiting for you.</li>
-    </ul>
-
-    <div class="sim-container" style="padding: 24px;">
-      <h3 style="text-align: center; margin-bottom: 20px;">The Blocking Simulator</h3>
-      <p style="font-size: 14px; text-align: center; color: var(--text-muted); margin-bottom: 24px;">Click the buttons to see how the client behaves while waiting for a 3-second server response.</p>
-      
-      <div class="sa-grid">
-        <div class="sa-box">
-          <button class="btn btn-primary" id="btn-sync" style="width:100%" onclick="runSync()">Make Sync Call (Blocks UI)</button>
-          <div class="sa-log" id="log-sync"></div>
-        </div>
-        <div class="sa-box">
-          <button class="btn btn-secondary" id="btn-async" style="width:100%" onclick="runAsync()">Make Async Call (Fires & Forgets)</button>
-          <div class="sa-log" id="log-async"></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 4: MEMORY VS DISK -->
-<section id="storage">
-  <div class="container">
-    <p class="section-label">Hardware Basics</p>
-    <h2>4. Memory (RAM) vs. Disk</h2>
-    <p>When we talk about databases and caches in the upcoming files, you must understand the physical difference in hardware:</p>
-    
-    <div class="callout warning">
-      <span class="callout-icon">&#9888;&#65039;</span>
-      <div>
-        <strong>RAM (Memory):</strong> Lightning fast. But it is <em>volatile</em>. If the server loses power or restarts, everything in RAM is deleted instantly. This is where <strong>Caches</strong> (like Redis) live.<br><br>
-        <strong>Disk (SSD/HDD):</strong> Much slower. But it is <em>persistent</em>. If the server loses power, the data survives. This is where <strong>Databases</strong> (like PostgreSQL) live.
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ENCOURAGEMENT -->
-<div class="container">
-  <div class="encouragement">
-    <h3>&#10024; Don't Sweat The Details Yet</h3>
-    <p>If some of this feels abstract, <strong>that is completely normal!</strong> System design is all about seeing the big picture. As you go through the next few modules on Storage, Scaling, and Latency, these terms will click into place naturally because you'll see them used to solve real-world problems. Just keep moving forward!</p>
-  </div>
-</div>
-
-<footer class="page-footer">
-  <div class="container">
-    <div class="footer-nav">
-      <a href="../index.html">&#8592; Home</a>
-      <a href="1-Storage.html">1. Storage &#8594;</a>
-    </div>
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
   </div>
 </footer>
 
+<script src="../assets/course.js"></script>
 <script>
-// Stateful Simulator
-let stateCount = 0;
-function statefulReq() {
-  stateCount++;
-  const mem = document.getElementById('state-mem');
-  mem.innerHTML = `User said hello ${stateCount} times.`;
-  mem.style.background = '#86efac';
-  setTimeout(() => mem.style.background = '#fef08a', 300);
-}
+(function () {
+  const { $, log, challenge, seg } = window.Course;
 
-function statelessReq() {
-  const btn = document.querySelector('.sa-box:nth-child(2) button');
-  btn.textContent = "Sent Token: User says Hello (Count: 1)";
-  btn.style.background = '#d1d5db';
-  setTimeout(() => {
-    btn.textContent = "Say Hello";
-    btn.style.background = '';
-  }, 1000);
-}
+  // ----- State simulator -----
+  const st = { mode: 'local', mem: { a: null, b: null }, shared: null, token: false, next: 'a', streak: 0, lost: 0, restarted: false };
+  const logEl = $('#st-log');
+  const name = k => k === 'a' ? 'Server A' : 'Server B';
 
-// Sync/Async Simulator
-function addLog(elementId, msg) {
-  const log = document.getElementById(elementId);
-  const div = document.createElement('div');
-  div.innerHTML = msg;
-  log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
-}
+  function knows(server) { return st.mode === 'shared' ? !!st.shared : st.mem[server] === 'Moazzam'; }
+  function renderState() {
+    $('#mem-a').textContent = 'memory: ' + (st.mode === 'local' ? (st.mem.a ? 'session → Moazzam' : '(empty)') : '(nothing kept here)');
+    $('#mem-b').textContent = 'memory: ' + (st.mode === 'local' ? (st.mem.b ? 'session → Moazzam' : '(empty)') : '(nothing kept here)');
+    const sh = $('#shared');
+    sh.classList.toggle('on', st.mode === 'shared');
+    sh.textContent = st.mode === 'shared' ? 'shared session store: ' + (st.shared ? 'session → Moazzam' : '(empty)') : 'shared session store: not in use';
+    $('#st-who').textContent = st.token ? 'yes' : 'no';
+    $('#st-streak').textContent = st.streak;
+    const lost = $('#st-lost'); lost.textContent = st.lost; lost.className = st.lost ? 'bad' : '';
+  }
+  function hit(server) {
+    ['a', 'b'].forEach(k => $('#srv-' + k).classList.toggle('hit', k === server));
+  }
+  function route() { const s = st.next; st.next = s === 'a' ? 'b' : 'a'; hit(s); return s; }
 
-function runSync() {
-  const btn = document.getElementById('btn-sync');
-  if (btn.disabled) return; // Prevent multiple clicks while blocking
-  
-  btn.disabled = true;
-  btn.innerHTML = 'Waiting on Server... <div class="spinner"></div>';
-  addLog('log-sync', `<span style="color:#2563eb;">[Client]</span> Sent request. UI is now frozen...`);
-  
-  // Simulate blocking behavior by disabling the other button too for effect
-  document.getElementById('btn-async').disabled = true;
-  
-  setTimeout(() => {
-    addLog('log-sync', `<span style="color:#16a34a;">[Server]</span> Response received after 3s.`);
-    btn.disabled = false;
-    document.getElementById('btn-async').disabled = false;
-    btn.innerHTML = 'Make Sync Call (Blocks UI)';
-  }, 3000);
-}
+  $('#st-login').addEventListener('click', () => {
+    const s = route();
+    if (st.mode === 'shared') st.shared = 'Moazzam'; else st.mem[s] = 'Moazzam';
+    st.token = true; st.streak = 0; st.restarted = false;
+    log(logEl, `Logged in via ${name(s)}. ${st.mode === 'shared' ? 'Session saved to the shared store.' : `Session saved in ${name(s)}'s memory only.`}`, 'ok');
+    renderState();
+  });
+  $('#st-browse').addEventListener('click', () => {
+    if (!st.token) { log(logEl, 'Log in first.', 'info'); return; }
+    const s = route();
+    if (knows(s)) {
+      st.streak++;
+      log(logEl, `${name(s)} served the recipe. "Welcome back, Moazzam."`, 'ok');
+      if (st.streak >= 5 && st.restarted) challenge($('#st-ch'), true);
+    } else {
+      st.lost++; st.streak = 0; st.token = false;
+      log(logEl, `${name(s)} has never heard of this session. Redirected to the login page.`, 'bad');
+    }
+    renderState();
+  });
+  $('#st-restart').addEventListener('click', () => {
+    st.mem.a = null; st.restarted = true;
+    log(logEl, st.mode === 'shared' ? 'Server A restarted. It kept nothing in memory, so nothing was lost.' : 'Server A restarted. Everything in its memory is gone.', st.mode === 'shared' ? 'ok' : 'warn');
+    renderState();
+  });
+  seg($('#state-mode'), v => {
+    st.mode = v; st.mem = { a: null, b: null }; st.shared = null; st.token = false; st.streak = 0; st.restarted = false;
+    log(logEl, v === 'shared' ? 'Servers are now stateless. Sessions live in a shared store both can reach. Log in again.' : 'Sessions live in each server\'s own memory. Log in again.', 'info');
+    renderState();
+  });
+  renderState();
 
-let asyncCounter = 0;
-function runAsync() {
-  asyncCounter++;
-  const currentReq = asyncCounter;
-  
-  addLog('log-async', `<span style="color:#2563eb;">[Client]</span> Fired request #${currentReq}. Moving on...`);
-  
-  setTimeout(() => {
-    addLog('log-async', `<span style="color:#16a34a;">[Server]</span> Finished processing #${currentReq}!`);
-  }, 2000 + Math.random() * 1000); // Random delay between 2-3s
-}
+  // ----- Sync vs async simulator -----
+  // Timeline is 10 seconds wide. Bars are drawn in % of that.
+  const W = 10;
+  const bar = (id, from, to, label) => { const el = $(id); el.style.left = (from / W * 100) + '%'; el.style.width = Math.max(0, (to - from) / W * 100) + '%'; el.textContent = label || ''; };
+  const show = (wait, busy, ready) => { $('#up-wait').textContent = wait; $('#up-busy').textContent = busy; $('#up-ready').textContent = ready; };
+  $('#up-sync').addEventListener('click', () => {
+    bar('#ln-user', 0, 8.2, 'waiting… 8.2 s'); bar('#ln-web', 0, 8.2, 'compressing'); bar('#ln-q', 0, 0); bar('#ln-worker', 0, 0);
+    $('#ln-cap').textContent = 'The uploader stares at a spinner for 8 seconds, and the web server can\'t take anyone else\'s request with that worker.';
+    const w = $('#up-wait'); show('8.2 s', '8.2 s', '8.2 s'); w.className = 'bad';
+  });
+  $('#up-async').addEventListener('click', () => {
+    bar('#ln-user', 0, 0.25, ''); bar('#ln-web', 0, 0.25, ''); bar('#ln-q', 0.25, 0.6, ''); bar('#ln-worker', 0.6, 8.6, 'compressing in the background');
+    $('#ln-cap').textContent = 'The web server saves the upload, drops a job on the queue and answers in 0.25 s. A worker picks the job up and does the slow part.';
+    show('0.25 s', '0.25 s', '8.6 s'); $('#up-wait').className = 'good';
+    challenge($('#up-ch'), true);
+  });
+})();
 </script>
 </body>
 </html>

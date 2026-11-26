@@ -1,728 +1,508 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Latency, Throughput & Performance — System Design Fundamentals</title>
-  <meta name="description" content="Master performance numbers every software engineer must know. Covers hardware limits, human-scale analogies, Little's Law, fan-out amplification, and tail percentiles.">
-  <style>
-    :root {
-      --bg: #ffffff;
-      --bg-secondary: #f7f6f3;
-      --bg-tertiary: #f0efec;
-      --border: #e9e9e7;
-      --text: #1a1a1a;
-      --text-muted: #6b6b6b;
-      --accent: #2563eb;
-      --accent-light: #eff6ff;
-      --success: #16a34a;
-      --success-light: #f0fdf4;
-      --warning: #d97706;
-      --warning-light: #fffbeb;
-      --danger: #dc2626;
-      --danger-light: #fef2f2;
-      --code-bg: #1e1e2e;
-      --code-text: #cdd6f4;
-      --radius: 8px;
-      --radius-lg: 12px;
-      --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
-      --shadow-md: 0 4px 6px rgba(0,0,0,0.07), 0 2px 4px rgba(0,0,0,0.04);
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.7;
-      font-size: 16px;
-    }
-    .container { max-width: 860px; margin: 0 auto; padding: 0 24px; }
-    .topnav {
-      border-bottom: 1px solid var(--border);
-      padding: 14px 0;
-      position: sticky;
-      top: 0;
-      background: rgba(255,255,255,0.95);
-      backdrop-filter: blur(8px);
-      z-index: 100;
-    }
-    .topnav .container { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
-    .topnav a { color: var(--accent); text-decoration: none; }
-    .topnav a:hover { text-decoration: underline; }
-    .topnav .sep { color: var(--border); }
-    
-    .page-header { padding: 60px 0 48px; border-bottom: 1px solid var(--border); }
-    .badges { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-    .badge {
-      font-size: 11px; font-weight: 600; letter-spacing: 0.05em;
-      text-transform: uppercase; padding: 4px 10px; border-radius: 20px; border: 1px solid;
-    }
-    .badge-beginner { color: var(--success); border-color: var(--success); background: var(--success-light); }
-    .badge-topic { color: var(--accent); border-color: var(--accent); background: var(--accent-light); }
-    .badge-time { color: var(--text-muted); border-color: var(--border); background: var(--bg-secondary); }
-    
-    h1 { font-size: 2.8em; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin-bottom: 16px; }
-    .page-subtitle { font-size: 1.2em; color: var(--text-muted); max-width: 600px; }
-    section { padding: 56px 0; border-bottom: 1px solid var(--border); }
-    section:last-of-type { border-bottom: none; }
-    h2 { font-size: 1.8em; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; }
-    h3 { font-size: 1.25em; font-weight: 600; margin-bottom: 12px; }
-    p { margin-bottom: 16px; }
-    p:last-child { margin-bottom: 0; }
-    
-    .section-label {
-      font-size: 11px; font-weight: 700; letter-spacing: 0.1em;
-      text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px;
-    }
-    .hook-box {
-      background: var(--bg-secondary);
-      border-left: 4px solid var(--accent);
-      border-radius: 0 var(--radius) var(--radius) 0;
-      padding: 24px; margin: 24px 0; font-size: 1.05em;
-    }
-    .hook-box .emoji { font-size: 1.8em; margin-bottom: 8px; display: block; }
-    
-    .toc { background: var(--bg-secondary); border-radius: var(--radius-lg); padding: 24px; margin: 32px 0; }
-    .toc h3 { margin-bottom: 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); font-weight: 700; }
-    .toc ol { padding-left: 20px; }
-    .toc li { margin-bottom: 8px; }
-    .toc a { color: var(--accent); text-decoration: none; font-size: 14px; }
-    .toc a:hover { text-decoration: underline; }
-    
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 10px 20px; border-radius: var(--radius); border: none;
-      font-size: 14px; font-weight: 600; cursor: pointer;
-      transition: all 0.15s; font-family: inherit;
-    }
-    .btn-primary { background: var(--accent); color: white; }
-    .btn-primary:hover { background: #1d4ed8; transform: translateY(-1px); box-shadow: var(--shadow-md); }
-    .btn-secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
-    .btn-secondary:hover { background: var(--bg-secondary); }
-    
-    .callout {
-      border-radius: var(--radius); padding: 16px 20px;
-      margin: 20px 0; font-size: 14px; display: flex; gap: 12px;
-    }
-    .callout-icon { font-size: 18px; flex-shrink: 0; line-height: 1.5; }
-    .callout.info { background: var(--accent-light); border: 1px solid #bfdbfe; }
-    .callout.warning { background: var(--warning-light); border: 1px solid #fde68a; }
-    .callout.tip { background: var(--success-light); border: 1px solid #bbf7d0; }
-    .callout.danger { background: var(--danger-light); border: 1px solid #fecaca; }
-    
-    .code-block { background: var(--code-bg); border-radius: var(--radius); overflow: hidden; margin: 20px 0; }
-    .code-header {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 10px 16px; background: rgba(255,255,255,0.05);
-      border-bottom: 1px solid rgba(255,255,255,0.08);
-    }
-    .code-lang { font-size: 11px; color: #7f849c; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
-    .copy-btn {
-      font-size: 11px; color: #7f849c; background: none;
-      border: 1px solid rgba(255,255,255,0.1); border-radius: 4px;
-      padding: 3px 8px; cursor: pointer; transition: all 0.15s; font-family: inherit;
-    }
-    .copy-btn:hover { color: var(--code-text); border-color: rgba(255,255,255,0.3); }
-    .code-content {
-      padding: 20px; font-family: 'JetBrains Mono','Fira Code',monospace;
-      font-size: 13px; line-height: 1.8; overflow-x: auto; color: var(--code-text);
-      margin: 0;
-    }
-    .tok-kw { color: #cba6f7; }
-    .tok-fn { color: #89b4fa; }
-    .tok-str { color: #a6e3a1; }
-    .tok-num { color: #fab387; }
-    .tok-cmt { color: #6c7086; font-style: italic; }
-    .tok-cls { color: #f9e2af; }
-    .tok-op { color: #89dceb; }
-
-    /* Youtuber / Cutaway Meme Style */
-    .meme-box {
-      background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid #a855f7;
-      border-radius: var(--radius-lg); padding: 20px 24px; margin: 32px 0;
-      font-size: 15px; line-height: 1.6; position: relative;
-    }
-    .meme-label { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: #9333ea; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
-    .meme-setup { color: var(--text-muted); font-style: italic; margin-bottom: 8px; }
-    .meme-punchline { color: var(--text); font-weight: 700; font-family: 'JetBrains Mono','Fira Code',monospace; font-size: 14px; background: rgba(168, 85, 247, 0.1); padding: 8px 12px; border-radius: var(--radius); display: inline-block; }
-
-    /* Cards Grid */
-    .metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 24px 0; }
-    .metric-card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; text-align: center; }
-    .metric-card.circle { border-radius: 500px; aspect-ratio: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; max-width: 200px; margin: 0 auto; background: var(--bg); border-width: 2px; }
-    .metric-title { font-weight: 700; font-size: 13px; color: var(--text-muted); text-transform: uppercase; }
-    .metric-value { font-size: 1.7em; font-weight: 800; color: var(--accent); margin-top: 6px; font-family: 'JetBrains Mono', monospace; }
-
-    /* Human Scale Table */
-    .human-scale { background: var(--bg-secondary); border-radius: var(--radius-lg); padding: 24px; margin: 24px 0; }
-    .hs-row { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding: 12px 0; gap: 16px; flex-wrap: wrap; }
-    .hs-row:last-child { border-bottom: none; }
-    .hs-op { flex: 2; font-weight: 600; }
-    .hs-actual { flex: 1; font-family: 'JetBrains Mono', monospace; color: var(--text-muted); font-size: 14px; text-align: right; }
-    .hs-human { flex: 1; font-weight: 800; color: var(--accent); text-align: right; }
-
-    /* Simulators */
-    .sim-container { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 32px; margin: 32px 0; }
-    .budget-bar-wrap { width: 100%; height: 24px; background: var(--border); border-radius: 12px; overflow: hidden; display: flex; margin: 20px 0; }
-    .budget-segment { height: 100%; transition: width 0.3s ease; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: white; overflow: hidden; white-space: nowrap; }
-
-    .ll-inputs { display: flex; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
-    .ll-input-group { flex: 1; display: flex; flex-direction: column; gap: 8px; }
-    .ll-input-group label { font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
-    .ll-input-group input { padding: 12px; border: 2px solid var(--border); border-radius: var(--radius); font-size: 16px; font-weight: 600; font-family: inherit; }
-    .ll-input-group input:focus { border-color: var(--accent); outline: none; }
-    .ll-result { font-size: 2em; font-weight: 800; color: var(--accent); display: flex; align-items: center; justify-content: center; background: var(--bg); border: 2px dashed var(--accent); border-radius: var(--radius); padding: 20px; text-align: center; }
-
-    /* Accordion */
-    .accordion { margin: 24px 0; }
-    .accordion-item { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 8px; overflow: hidden; }
-    .accordion-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; cursor: pointer; background: var(--bg); transition: background 0.15s; user-select: none; }
-    .accordion-header:hover { background: var(--bg-secondary); }
-    .accordion-header h3 { margin: 0; font-size: 15px; }
-    .accordion-icon { color: var(--text-muted); transition: transform 0.25s; font-size: 20px; font-weight: 300; }
-    .accordion-item.open .accordion-icon { transform: rotate(45deg); }
-    .accordion-body { max-height: 0; overflow: hidden; transition: max-height 0.35s ease; }
-    .accordion-body-inner { padding: 0 20px 24px; }
-
-    /* Quiz */
-    .quiz-progress { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-    .quiz-score-display { font-weight: 700; font-size: 1.1em; }
-    .progress-bar-wrap { flex: 1; height: 6px; background: var(--border); border-radius: 3px; margin: 0 16px; }
-    .progress-bar { height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.4s ease; }
-    .quiz-question { background: var(--bg-secondary); border-radius: var(--radius-lg); padding: 24px; margin-bottom: 24px; }
-    .quiz-q-text { font-weight: 600; font-size: 15px; margin-bottom: 16px; }
-    .quiz-options { display: flex; flex-direction: column; gap: 10px; }
-    .quiz-option { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 2px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: all 0.15s; background: var(--bg); font-size: 14px; text-align: left; width: 100%; font-family: inherit; }
-    .quiz-option:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-light); }
-    .quiz-option.correct { border-color: var(--success); background: var(--success-light); color: #15803d; font-weight: 600; }
-    .quiz-option.wrong { border-color: var(--danger); background: var(--danger-light); color: var(--danger); }
-    .quiz-option:disabled { cursor: default; }
-    .quiz-option .opt-letter { width: 26px; height: 26px; border-radius: 50%; background: var(--bg-secondary); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
-    .quiz-explanation { margin-top: 12px; padding: 12px 16px; border-radius: var(--radius); font-size: 14px; display: none; line-height: 1.6; }
-    .quiz-explanation.show { display: block; animation: fadeIn 0.3s ease; }
-    .quiz-explanation.correct-exp { background: var(--success-light); color: #15803d; border-left: 3px solid var(--success); }
-    .quiz-explanation.wrong-exp { background: var(--danger-light); color: #b91c1c; border-left: 3px solid var(--danger); }
-
-    .page-footer { border-top: 1px solid var(--border); padding: 48px 0; }
-    .footer-nav { display: flex; justify-content: space-between; margin-top: 32px; gap: 16px; }
-    .footer-nav a { display: flex; align-items: center; gap: 8px; color: var(--accent); text-decoration: none; font-weight: 500; font-size: 14px; padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--radius); transition: all 0.15s; }
-    .footer-nav a:hover { background: var(--accent-light); border-color: var(--accent); }
-    .scroll-top { position: fixed; bottom: 24px; right: 24px; width: 40px; height: 40px; background: var(--accent); color: white; border-radius: 50%; border: none; cursor: pointer; font-size: 18px; display: none; align-items: center; justify-content: center; box-shadow: var(--shadow-md); transition: all 0.2s; z-index: 50; }
-    .scroll-top.visible { display: flex; }
-    .scroll-top:hover { transform: translateY(-2px); background: #1d4ed8; }
-
-    @media (max-width: 640px) { h1 { font-size: 2em; } .footer-nav { flex-direction: column; } .hs-row { flex-direction: column; align-items: flex-start; gap: 4px; } .hs-actual, .hs-human { text-align: left; } }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latency and Throughput | System Design Notes</title>
+<meta name="description" content="Why averages lie, what p99 really means, how fan-out turns rare slowness into common slowness, Little's law, and why latency explodes as utilisation approaches 100%. With a tail-latency simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  #tl-chart .bar { fill: var(--teal); opacity: .75; }
+  #tl-chart .bar.slow { fill: var(--red); }
+  #tl-chart .axis { stroke: var(--rule-strong); }
+  #tl-chart .mk { stroke-width: 2; stroke-dasharray: 4 3; }
+  #tl-chart .mk-mean { stroke: var(--violet); } #tl-chart .mk-p50 { stroke: var(--green); } #tl-chart .mk-p99 { stroke: var(--red); }
+  #tl-chart .lbl-mean { fill: var(--violet); font: 700 11px var(--mono); }
+  #tl-chart .lbl-p50 { fill: var(--green); font: 700 11px var(--mono); }
+  #tl-chart .lbl-p99 { fill: var(--red); font: 700 11px var(--mono); }
+</style>
 </head>
-<body>
-<nav class="topnav">
-  <div class="container">
-    <a href="../index.html">&#127968; Home</a>
-    <span class="sep">&#8250;</span>
-    <a href="#">1. Fundamentals</a>
-    <span class="sep">&#8250;</span>
-    <span>Latency, Throughput & Performance</span>
-  </div>
-</nav>
+<body data-page="latency-throughput">
+<a class="skip" href="#main">Skip to the lesson</a>
 
-<header class="page-header">
-  <div class="container">
-    <div class="badges">
-      <span class="badge badge-topic">Fundamentals</span>
-      <span class="badge badge-beginner">Deep Dive Masterclass</span>
-      <span class="badge badge-time">&#9201; ~40 min read</span>
-    </div>
-    <h1>Latency, Throughput & Performance</h1>
-    <p class="page-subtitle">
-      Why does your code feel slow? Software engineers often obsess over algorithmic micro-optimizations while completely ignoring the brutal physical laws of memory speeds, storage reads, and transcontinental network hops. Let's fix that.
-    </p>
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Fundamentals</a> / Lesson 5</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">05</div>
+  <div>
+    <p class="lesson-kicker">Fundamentals, lesson 5 of 10</p>
+    <h1>Latency and throughput</h1>
+    <p class="lesson-dek">The dashboard says the average request takes 180 ms. Users say the app is slow. Both are telling the truth. This lesson is about the gap between them, and the arithmetic that makes the slowest 1% of requests matter far more than it sounds.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Builds on <a href="4-load-balancing.html">load balancing</a></li>
+      <li>You'll leave able to read a latency histogram and size a system with Little's law</li>
+    </ul>
   </div>
 </header>
 
-<div class="container">
-  <div class="meme-box">
-    <div class="meme-label">&#128269; LOOKS INSIDE</div>
-    <div class="meme-setup">Looks inside an enterprise application where a single button click triggers 6 sequential, unindexed database queries over a cross-region network hop.</div>
-    <div class="meme-punchline">"Why does loading the dashboard take 4 seconds?" -10,000 aura. 💀</div>
-  </div>
-
-  <nav class="toc">
-    <h3>&#128203; On this page</h3>
-    <ol>
-      <li><a href="#hardware">1. Hardware Latency: The "Human Scale" Analogy</a></li>
-      <li><a href="#network">2. Network Physics (Propagation vs Serialization)</a></li>
-      <li><a href="#math">3. Little's Law (The Starbucks Barista Simulator)</a></li>
-      <li><a href="#tail">4. Tail Latency & The Choir Problem (P99)</a></li>
-      <li><a href="#throughput">5. Latency vs Throughput (The Station Wagon Analogy)</a></li>
-      <li><a href="#calculator">6. Interactive Latency Budget Builder</a></li>
-      <li><a href="#code">7. Python Code: Benchmarking Percentiles</a></li>
-      <li><a href="#quiz">8. Quiz &#129514;</a></li>
-    </ol>
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">Fast on average</a></li>
+        <li><a href="#two">Two different numbers</a></li>
+        <li><a href="#percentiles">Why averages lie</a></li>
+        <li><a href="#fanout">Fan-out makes rare things common</a></li>
+        <li><a href="#tailsim">Simulator: the feed</a></li>
+        <li><a href="#little">Little's law</a></li>
+        <li><a href="#queueing">The utilisation cliff</a></li>
+        <li><a href="#incident">Incident: Cloudflare, 2019</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
   </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>Fast on average</h2>
+      <p class="lede">Crumb's home feed is built from several sources at once: recipes from people you follow, like counts, author profiles, comment counts, a "trending" strip, recommendations. Each comes from a different internal service, all called in parallel. Every one of them is fast. Mostly.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#eng</span><span class="when">Tuesday, 11:05</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>11:05</time></div><div class="say"><p>third support ticket this week saying the feed "takes forever to load". but the dashboard says 180 ms?</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>11:09</time></div><div class="say"><p>The dashboard shows the average. I just pulled the percentiles. Median is 120 ms. p99 is 4.1 seconds.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>11:09</time></div><div class="say"><p>p99 means 1% of requests right? so 1% of people have a bad time. that's fine?</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>11:11</time></div><div class="say"><p>A session loads about 40 feed pages and images. At 1% each, roughly a third of all sessions hit at least one 4-second wait. And the people who hit it most are the ones who use Crumb most.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>11:12</time></div><div class="say"><p>so our best users get the worst app</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>11:12</time></div><div class="say"><p>Yes. And it gets worse inside a single request too.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="two">
+      <h2>Two different numbers</h2>
+      <dl class="defs">
+        <dt>Latency</dt><dd>How long one request takes, from the user's point of view. Measured in milliseconds.</dd>
+        <dt>Throughput</dt><dd>How many requests the system completes per second.</dd>
+      </dl>
+      <p>They're related but not the same, and improving one can hurt the other. A motorway is the usual picture: throughput is how many cars pass per hour (lanes), latency is how long your journey takes (distance and speed). Adding lanes raises throughput without making any single journey shorter. A traffic jam, though, ruins both at once, and that's the interesting case: a system near capacity gets slow <em>because</em> it's busy. More on that in <a href="#queueing">the utilisation cliff</a>.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 140" role="img" aria-labelledby="rt">
+          <title id="rt">Where the time in one request goes: network to the server, waiting in a queue, actual work, calls to other services, network back.</title>
+          <rect x="20" y="40" width="120" height="44" rx="6" class="n-soft"/><text x="80" y="66" class="t-s mid">network in 35 ms</text>
+          <rect x="142" y="40" width="80" height="44" rx="6" class="n-amber"/><text x="182" y="66" class="t-s mid">queue 15</text>
+          <rect x="224" y="40" width="110" height="44" rx="6" class="n-teal"/><text x="279" y="66" class="t-s mid">work 30 ms</text>
+          <rect x="336" y="40" width="270" height="44" rx="6" class="n-violet"/><text x="471" y="66" class="t-s mid">waiting on other services 80 ms</text>
+          <rect x="608" y="40" width="130" height="44" rx="6" class="n-soft"/><text x="673" y="66" class="t-s mid">network out 35 ms</text>
+          <text x="20" y="28" class="t-b">One feed request, about 195 ms</text>
+          <text x="20" y="112" class="t-m">Only 30 ms is the code you wrote. The rest is distance, waiting and dependencies, which is where most latency work happens.</text>
+        </svg>
+      </figure>
+    </section>
+
+    <section id="percentiles">
+      <h2>Why averages lie</h2>
+      <p>Latency is never one number; it's a distribution. Most requests are quick, and a few are very slow: a garbage-collection pause, a cache miss, a retry, a slow disk, a noisy neighbour on the same machine. The shape has a long tail to the right, and the average gets dragged toward that tail while describing nobody's actual experience.</p>
+      <dl class="defs">
+        <dt>p50 (median)</dt><dd>Half of requests are faster than this. The typical experience.</dd>
+        <dt>p99</dt><dd>99% are faster; 1 in 100 is slower. The experience of your unluckiest regular moments.</dd>
+        <dt>p99.9</dt><dd>1 in 1,000 is slower. Matters at large scale: at 1,000 requests a second, that's one bad request every second.</dd>
+      </dl>
+      <p>Two rules follow. Never set targets on averages; set them on percentiles ("p99 under 300 ms"). And never average percentiles together across servers or time windows. Averaging ten servers' p99s doesn't give you the fleet's p99; you have to merge the underlying histograms.</p>
+    </section>
+
+    <section id="fanout">
+      <h2>Fan-out turns rare slowness into common slowness</h2>
+      <p>Here's the part that surprises people. Crumb's feed calls 40 backend services in parallel and has to wait for the <em>slowest</em> one. If each service has a 1% chance of being slow, what fraction of feed requests is slow?</p>
+      <div class="math">P(at least one slow) = 1 − 0.99^N
+
+N = 1     →   1%
+N = 10    →  10%
+N = 40    →  33%
+N = 100   →  63%</div>
+      <p>At 40 calls, a one-in-a-hundred event in each service becomes a one-in-three event for the user. Jeff Dean and Luiz André Barroso described this in <em>The Tail at Scale</em> (2013), based on Google's search backends: a request fanned out to 100 servers, each with p99 of 1 second, has 63% of requests take more than a second. The fix isn't making every service perfect. It's making the system tolerant of a few slow answers.</p>
+    </section>
+
+    <section id="tailsim">
+      <h2>Simulator: the feed</h2>
+      <div class="sim" id="tailsim-box">
+        <div class="sim-head">
+          <h3>One feed request, many backends</h3>
+          <p>Each backend call usually takes 20–60 ms, but 1% of the time it takes 0.8–2 s. The histogram shows 5,000 feed requests. Red bars are requests that waited on at least one slow call.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> with a fan-out of 1, the mean is noticeably higher than the median. Why? And what happens to p99 at a fan-out of 40?</p>
+        <div class="sim-stage"><svg id="tl-chart" viewBox="0 0 720 250" role="img" aria-label="Histogram of feed latencies, with markers for mean, median and p99."></svg></div>
+        <div class="sim-controls">
+          <div class="range"><label for="tl-n">Fan-out (backend calls) <output id="tl-n-o">1</output></label><input id="tl-n" type="range" min="1" max="100" value="1"></div>
+          <div class="seg" id="tl-fix" role="group" aria-label="Mitigation">
+            <button type="button" data-value="none" aria-pressed="true">No mitigation</button>
+            <button type="button" data-value="timeout" aria-pressed="false">150 ms timeout, partial results</button>
+            <button type="button" data-value="hedge" aria-pressed="false">Hedged requests</button>
+          </div>
+        </div>
+        <div class="sim-readout">
+          <div><span>Mean</span><b id="tl-mean">–</b></div>
+          <div><span>p50</span><b id="tl-p50">–</b></div>
+          <div><span>p99</span><b id="tl-p99">–</b></div>
+          <div><span>Hit a slow call</span><b id="tl-slow">–</b></div>
+          <div><span>Extra backend load</span><b id="tl-extra">–</b></div>
+          <div><span>Incomplete feeds</span><b id="tl-deg">–</b></div>
+        </div>
+        <div class="challenge" id="tl-ch1"><span class="challenge-mark"></span><div><b>Challenge 1: at a fan-out of 40 or more, get p99 under 300 ms.</b></div></div>
+        <div class="challenge" id="tl-ch2"><span class="challenge-mark"></span><div><b>Challenge 2: do it without showing anyone an incomplete feed,</b> and with less than 10% extra backend load.</div></div>
+      </div>
+      <p><strong>Hedged requests</strong> are the elegant trick: if a call hasn't returned by about the p95 time, send a duplicate to another replica and use whichever answers first. Only calls still running at that point get a duplicate (about 5% with a p95 trigger; about 1% in this simulator, which hedges at 70 ms), so extra load is small, but the chance that <em>both</em> copies are slow is about 1 in 10,000. Timeouts with partial results work too, at the cost of sometimes showing a feed without, say, like counts. Both are standard at large companies; most real systems use some of each.</p>
+    </section>
+
+    <section id="little">
+      <h2>Little's law: the most useful equation in capacity planning</h2>
+      <p>John Little proved in 1961 that for any stable system, over the long run:</p>
+      <div class="math">L = λ × W
+
+L = average number of requests in the system (in flight)
+λ = arrival rate (requests per second)
+W = average time each request spends in the system (seconds)</div>
+      <p>It needs no assumptions about distributions, which is why it's so widely useful. Crumb at its TV peak: 1,200 requests/s, each taking 0.25 s on average, means about 300 requests in flight at any moment. That tells you how many worker threads, database connections and memory buffers you need. And it explains a classic failure: if latency doubles (a slow database), in-flight requests double too, connection pools run out, new requests queue, latency rises further, and the system spirals.</p>
+      <div class="callout" data-kind="tip">
+        <span class="callout-title">Use it backwards, too</span>
+        <p>A service has a pool of 50 database connections, and each query holds one for 20 ms. Maximum throughput through that pool: λ = L / W = 50 / 0.02 = 2,500 queries per second. If the dashboard shows 2,400, you're about to hit the wall, whatever the CPU graph says.</p>
+      </div>
+    </section>
+
+    <section id="queueing">
+      <h2>The utilisation cliff</h2>
+      <p>Why do systems get slow before they're at 100%? Because of queues. In the simplest queueing model (random arrivals, one server), the average time in the system is:</p>
+      <div class="math">W = S / (1 − ρ)        S = service time,  ρ = utilisation (0 to 1)
+
+ρ = 50%  →  W = 2 × S
+ρ = 80%  →  W = 5 × S
+ρ = 90%  →  W = 10 × S
+ρ = 99%  →  W = 100 × S</div>
+      <figure class="figure wide">
+        <svg viewBox="0 0 720 230" role="img" aria-labelledby="qc">
+          <title id="qc">Latency as a multiple of service time, plotted against utilisation. Flat until about 70%, then rising steeply toward infinity at 100%.</title>
+          <path d="M60 200 H 690 M60 200 V 16" class="l-faint"/>
+          <text x="60" y="220" class="t-s mid">0%</text><text x="375" y="220" class="t-s mid">50%</text><text x="627" y="220" class="t-s mid">90%</text><text x="690" y="220" class="t-s mid">100%</text>
+          <text x="52" y="204" class="t-s end">1×</text><text x="52" y="22" class="t-s end">20×</text>
+          <path id="qcurve" class="l-red" d="M60 200"/>
+          <rect x="501" y="16" width="126" height="184" class="f-red-soft" opacity=".45"/>
+          <text x="512" y="36" class="t-red">the cliff</text>
+          <text x="80" y="40" class="t-m">utilisation →</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> Above roughly 70–80% utilisation, small increases in load cause large increases in latency. This is why the autoscaler in <a href="2-scalability.html">lesson 2</a> targets 60%, not 95%. Running "efficiently" at 95% means running slowly, and one bad minute away from falling over.</figcaption>
+      </figure>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">PUBLIC POSTMORTEM</span>
+          <h3>Cloudflare: one regular expression, every CPU on the network</h3>
+          <span class="incident-date">2 Jul 2019</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Duration</dt><dd>27 minutes</dd></div>
+          <div><dt>CPU</dt><dd>~100% worldwide</dd></div>
+          <div><dt>Trigger</dt><dd>A new firewall rule</dd></div>
+          <div><dt>Rollout</dt><dd>Global, all at once</dd></div>
+        </dl>
+        <div class="incident-body">
+          <ol class="timeline">
+            <li><time>13:42 UTC</time>An engineer deploys a new rule to Cloudflare's web application firewall. The rule contains a regular expression with a pattern like <code>.*(?:.*=.*)</code>, which can make the regex engine backtrack exponentially on certain inputs.</li>
+            <li><time>seconds later</time>Rule changes were deployed globally at once, by design, so new protections land fast. Every machine serving HTTP traffic starts burning its CPU on that regex. CPU hits 100% everywhere, and visitors to Cloudflare-proxied sites get 502 errors.</li>
+            <li><time>14:09 UTC</time>After the team uses a global kill switch to disable the firewall rule sets, traffic is back to normal.</li>
+          </ol>
+          <p>In this lesson's terms: one operation's <em>service time</em> exploded, so <em>throughput</em> collapsed (each CPU could serve far fewer requests), queues grew, and <em>latency</em> went to infinity. The usual protection, rolling changes out to a small slice first and watching, had been deliberately skipped for this type of change.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> the cost of the slowest operation, not the average, decides how close you are to the cliff. Cloudflare's fixes included a regex engine with guaranteed linear-time matching, CPU limits on individual rules, and staged rollouts even for urgent security changes.</p>
+        <p class="incident-src">Source: The Cloudflare Blog, "Details of the Cloudflare outage on July 2, 2019", 12 Jul 2019.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="300" data-unit="requests in flight">
+        <h3>How many requests are in the building?</h3>
+        <p>At peak, Crumb's API receives 1,200 requests per second, and the average request (including all queueing and backend calls) takes 250 ms. On average, how many requests are being worked on at any instant, across the whole fleet?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">L = λ × W = 1,200 requests/s × 0.25 s = 300 requests in flight</div>
+            <p>300. Spread over 10 servers that's 30 each, so each server needs at least 30 concurrent workers and probably 30 database connections at peak, plus headroom for latency spikes. If a dependency slows down and W rises to 1 second, the same traffic means 1,200 requests in flight: four times the workers, connections and memory, at exactly the moment things are going wrong.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Coordinated omission: measuring latency wrong <small>benchmarks</small></summary>
+        <div class="deep-body">
+          <p>Many load-testing tools send a request, wait for the reply, then send the next. If the server stalls for 2 seconds, the tool simply sends fewer requests during the stall, and records just one slow sample instead of the hundreds of users who would have been stuck behind it. Gil Tene named this <em>coordinated omission</em>. It makes tails look far better than they are. Use tools that send at a fixed rate regardless of responses (wrk2, k6 with constant-arrival-rate, Vegeta).</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Deadlines, not just timeouts <small>propagation</small></summary>
+        <div class="deep-body">
+          <p>If the feed has a 500 ms budget and each backend independently uses a 500 ms timeout, a chain of three calls can take 1.5 seconds, and work continues long after the user has given up. Better: the edge sets a <em>deadline</em> ("this must finish by 12:00:00.500") and passes it down with each call. Every service checks the remaining time before starting work, and gives up early if there isn't enough. gRPC propagates deadlines automatically.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Latency budgets <small>planning</small></summary>
+        <div class="deep-body">
+          <p>Start from the user-facing target and divide it up. Crumb's feed target is p99 under 300 ms. Network to the user and back takes about 70 ms on mobile, rendering about 30 ms, which leaves around 200 ms for the server, including fan-out. If a new feature needs a service that takes 150 ms at p99, the budget says no, or says it must be async, cached, or loaded after the first paint.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Throughput tricks: batching and pipelining <small>efficiency</small></summary>
+        <div class="deep-body">
+          <p>Throughput often improves by doing fewer, bigger things: inserting 1,000 rows in one statement instead of 1,000 statements, sending many Redis commands in one round trip (pipelining), flushing disk writes in groups (group commit). Each trades a little latency for the first item (it waits for the batch) for much higher total throughput. Kafka's speed comes largely from batching.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: fan-out with a deadline and partial results</h2>
+<pre class="code" data-lang="python">import asyncio
+
+FEED_BUDGET = 0.200   # seconds for all backend calls together
+
+async def build_feed(user_id):
+    calls = {
+        "recipes":   recipes.for_user(user_id),
+        "likes":     likes.counts_for(user_id),
+        "authors":   profiles.for_feed(user_id),
+        "trending":  trending.top(10),
+    }
+    tasks = {name: asyncio.create_task(coro) for name, coro in calls.items()}
+    done, pending = await asyncio.wait(tasks.values(), timeout=FEED_BUDGET)
+
+    for task in pending:          # out of time: stop waiting, cancel the stragglers
+        task.cancel()
+
+    result = {name: t.result() for name, t in tasks.items()
+              if t in done and not t.exception()}
+
+    if "recipes" not in result:   # the one part we can't render without
+        raise FeedUnavailable()
+    return result                 # missing likes or trending? the page still renders</pre>
+      <p>The interesting decision is the last <code>if</code>: which parts are essential, and which can be quietly left out. That's a product decision as much as an engineering one, and it's the difference between "the feed sometimes has no like counts" and "the feed sometimes takes 4 seconds".</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green">
+          <h4>Sounds strong</h4>
+          <ul>
+            <li>"Our target is p99 under 300 ms, not an average."</li>
+            <li>"This page fans out to 30 services, so tail latency compounds; I'd use timeouts with partial results and hedge the critical calls."</li>
+            <li>"By Little's law, 2,000 rps at 100 ms is 200 in flight, so the connection pools need at least that."</li>
+          </ul>
+        </div>
+        <div class="panel" data-tone="red">
+          <h4>Raises flags</h4>
+          <ul>
+            <li>Quoting average latency as the success metric.</li>
+            <li>Planning to run servers at 90%+ utilisation "for efficiency".</li>
+            <li>Long serial chains of service calls with no budget.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">A page calls 20 services in parallel, each slow 1% of the time. Roughly what share of page loads hits at least one slow call?</p>
+          <div class="q-options">
+            <button data-why="That would be true for one call. With 20 independent calls, the chances add up.">1%</button>
+            <button data-why="The calls are independent; it's not an average.">0.05% (1% divided by 20)</button>
+            <button data-why="1 − 0.99²⁰ ≈ 0.18. Nearly one in five page loads.">About 18%</button>
+            <button data-why="That needs closer to 70 services at 1% each.">About 50%</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">A service handles 500 requests/s with an average latency of 40 ms. A slow database pushes latency to 400 ms. What happens to the number of requests in flight?</p>
+          <div class="q-options">
+            <button data-why="Little's law: L = λ × W. 500 × 0.04 = 20 before; 500 × 0.4 = 200 after. Ten times the workers, connections and memory.">It goes from about 20 to about 200.</button>
+            <button data-why="Throughput being equal, more time per request means more requests in flight at once.">It stays the same; only latency changes.</button>
+            <button data-why="The arrival rate hasn't dropped, so in-flight requests rise.">It drops, because the server is doing less.</button>
+            <button data-why="20 × 2 = 40 understates it; latency rose tenfold.">It doubles, to about 40.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">Why is it wrong to report "fleet p99" as the average of each server's p99?</p>
+          <div class="q-options">
+            <button data-why="Any number of servers has the same problem.">It's only wrong for fewer than ten servers.</button>
+            <button data-why="Percentiles don't add linearly; summing makes no sense either.">You should add them, not average them.</button>
+            <button data-why="Median has the same problem when averaged.">You should use the median instead.</button>
+            <button data-why="Percentiles of combined data can't be computed from percentiles of parts. Merge the histograms (or raw samples) and compute the percentile from that.">Percentiles don't average; you need to combine the underlying distributions first.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">A queue's service time is 10 ms. Utilisation goes from 50% to 90%. Using W = S / (1 − ρ), how does average latency change?</p>
+          <div class="q-options">
+            <button data-why="Latency isn't proportional to load; it's proportional to 1/(1 − ρ).">From 10 ms to 18 ms, proportional to load.</button>
+            <button data-why="10 / (1 − 0.5) = 20 ms; 10 / (1 − 0.9) = 100 ms. Five times worse for less than double the load.">From 20 ms to 100 ms.</button>
+            <button data-why="Below 100% the queue is stable, but latency climbs steeply.">It doesn't change until utilisation reaches 100%.</button>
+            <button data-why="Twice the service time is the 50% case; at 90% it's ten times.">From 20 ms to 40 ms.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">How do hedged requests cut tail latency without doubling backend load?</p>
+          <div class="q-options">
+            <button data-why="That's the naive version, and it does double the load.">Every request is sent to two replicas from the start.</button>
+            <button data-why="Hedging doesn't change timeouts; it sends a duplicate.">They use longer timeouts.</button>
+            <button data-why="Only the ~5% of calls still running at the p95 mark get a duplicate, and the chance both copies are slow is tiny.">A duplicate is sent only if the first call hasn't answered by around the p95 time.</button>
+            <button data-why="Caching is a different technique.">They cache all responses.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Measuring the right thing</h2>
+        <ul>
+          <li>Dashboards show p50, p99 and p99.9 from merged histograms. The average was removed from the main dashboard.</li>
+          <li>The feed has a 200 ms backend budget with partial results. Like counts and trending are optional; recipes are not.</li>
+          <li>Calls to the recipe service are hedged at its p95. Extra load: 4%. Feed p99: from 4.1 s to 260 ms.</li>
+          <li>Connection pools are sized from Little's law at peak, with room for latency doubling.</li>
+        </ul>
+        <p class="next-hook">Three weeks later, at 3:12 a.m., Crumb's primary database server stops responding. Not slow this time. Gone.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="4-load-balancing.html"><span>Previous lesson</span><b>Load balancing and proxies</b></a>
+        <a class="next" href="6-fault-tolerance.html"><span>Next lesson</span><b>Fault tolerance</b></a>
+      </nav>
+    </section>
+  </main>
 </div>
 
-<!-- SECTION 1: HARDWARE LATENCY -->
-<section id="hardware">
-  <div class="container">
-    <p class="section-label">Mind-Blowing Scale</p>
-    <h2>1. The Hardware Latency Hierarchy</h2>
-    <p>Humans are terrible at comprehending nanoseconds. To understand why caching is the most important concept in system design, we need to translate computer time into human time.</p>
-    <p>Imagine <strong>1 CPU cycle (0.3ns) equals 1 second of human time</strong>. Here is what your code feels like to the processor:</p>
-
-    <div class="human-scale">
-      <div class="hs-row">
-        <div class="hs-op">L1 Cache Reference (CPU onboard)</div>
-        <div class="hs-actual">0.5 ns</div>
-        <div class="hs-human">1 Heartbeat (1-2 secs)</div>
-      </div>
-      <div class="hs-row">
-        <div class="hs-op">Main Memory Reference (RAM)</div>
-        <div class="hs-actual">100 ns</div>
-        <div class="hs-human">3 Minutes (Making coffee)</div>
-      </div>
-      <div class="hs-row">
-        <div class="hs-op">Solid State Drive Read (SSD)</div>
-        <div class="hs-actual">150,000 ns</div>
-        <div class="hs-human">5.7 Days (A long vacation)</div>
-      </div>
-      <div class="hs-row">
-        <div class="hs-op">Hard Disk Drive Read (HDD)</div>
-        <div class="hs-actual">10,000,000 ns</div>
-        <div class="hs-human">12 Months (A full year!)</div>
-      </div>
-      <div class="hs-row">
-        <div class="hs-op" style="color:var(--danger);">Send packet CA to Europe & Back</div>
-        <div class="hs-actual">150,000,000 ns</div>
-        <div class="hs-human" style="color:var(--danger);">15 Years</div>
-      </div>
-    </div>
-
-    <div class="callout warning">
-      <span class="callout-icon">&#9888;&#65039;</span>
-      <div><strong>The System Design Lesson:</strong> If your web server has to read a user's profile from a spinning Hard Drive (HDD) for every single HTTP request, it is the equivalent of making your CPU wait an entire calendar year for a single piece of paper. <strong>This is why we put Redis (RAM caching) in front of Databases.</strong></div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 2: NETWORK LATENCY -->
-<section id="network">
-  <div class="container">
-    <p class="section-label">Network Physics</p>
-    <h2>2. Network Physics: Propagation vs Serialization</h2>
-    <p>When data travels across the internet, the delay is split into two distinct physical limitations:</p>
-
-    <ul style="padding-left: 20px; margin-bottom: 24px;">
-      <li><strong>Propagation Delay (Distance):</strong> Data travels through fiber optic cables as light. Light in glass travels at roughly <code>200,000 km per second</code> (about 30% slower than in a vacuum). You cannot beat this speed. A cross-country trip (e.g., US-East to US-West) will <em>always</em> take ~50ms minimum, purely due to the curvature of the earth.</li>
-      <li><strong>Serialization/Transmission Delay (Size):</strong> The time it takes for a router to physically push all the bits of your payload onto the wire. A 10MB JSON payload takes much longer to serialize onto the wire than a 10KB Protocol Buffer.</li>
-    </ul>
-
-    <div class="metric-grid">
-      <div class="metric-card">
-        <div class="metric-title">Same Region / AZ Hop</div>
-        <div class="metric-value" style="color:var(--success);">1 – 10 ms</div>
-        <p style="font-size:13px; color:var(--text-muted); margin-top:8px;">Microservices talking to each other in the same AWS region (e.g. <code>us-east-1a</code> to <code>us-east-1b</code>).</p>
-      </div>
-      <div class="metric-card">
-        <div class="metric-title">Cross-Region Hop</div>
-        <div class="metric-value" style="color:var(--danger);">~50 - 100 ms</div>
-        <p style="font-size:13px; color:var(--text-muted); margin-top:8px;">Transcontinental fiber optic limits. Don't do synchronous DB reads across regions!</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 3: QUEUEING THEORY & LITTLE'S LAW -->
-<section id="math">
-  <div class="container">
-    <p class="section-label">The Math of Bottlenecks</p>
-    <h2>3. Little's Law & The Starbucks Simulator</h2>
-    <p>In high-throughput systems, performance doesn't degrade linearly; it hits a wall and collapses. This is governed by <strong>Little's Law</strong>.</p>
-
-    <div class="callout info" style="font-size: 1.2em; justify-content: center; text-align: center; font-family: 'JetBrains Mono', monospace; font-weight: 700;">
-      <div>L = &lambda; &times; W</div>
-    </div>
-
-    <p><strong>The Starbucks Analogy:</strong></p>
-    <ul style="padding-left: 20px; margin-bottom: 24px;">
-      <li><strong>&lambda; (Lambda / Arrival Rate):</strong> Customers entering the shop per minute.</li>
-      <li><strong>W (Wait Time):</strong> How long it takes a barista to make one coffee.</li>
-      <li><strong>L (Items in System):</strong> The total number of people standing around inside the shop (The Queue).</li>
-    </ul>
-
-    <p>If customers arrive faster than the barista can make coffee, <strong>L</strong> (the queue length) grows toward infinity. In software, this means your server runs out of RAM holding open connections, and it crashes.</p>
-
-    <div class="sim-container" style="background: white;">
-      <h3 style="margin-bottom:16px;">☕ Interactive Little's Law Calculator</h3>
-      <p style="font-size:14px; color:var(--text-muted); margin-bottom: 20px;">Adjust the arrival rate and processing time to see how many concurrent connections your server will hold.</p>
-      
-      <div class="ll-inputs">
-        <div class="ll-input-group">
-          <label>Arrival Rate (&lambda;) - Req/Sec</label>
-          <input type="number" id="ll-lambda" value="100" oninput="calcLittle()">
-        </div>
-        <div class="ll-input-group">
-          <label>Wait Time (W) - Seconds</label>
-          <input type="number" id="ll-w" value="0.5" step="0.1" oninput="calcLittle()">
-        </div>
-      </div>
-      
-      <div class="ll-result">
-        <div>
-          <span id="ll-l">50.0</span> 
-          <span style="font-size: 14px; font-weight: 600; color:var(--text); display:block; text-transform:uppercase; margin-top:8px;">Concurrent Requests in System (L)</span>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 4: TAIL LATENCY -->
-<section id="tail">
-  <div class="container">
-    <p class="section-label">Reliability Engineering</p>
-    <h2>4. Tail Latency & The Choir Problem (P99)</h2>
-    <p>Looking at "Average" latency is a trap. If 99 users load your site in 10ms, but 1 user takes 5,000ms, the <em>average</em> is ~60ms. It looks fine on a dashboard, but 1% of your users are furious.</p>
-    <p>We measure performance in percentiles: <strong>P50 (Median), P95, and P99</strong>. P99 means "99% of requests are faster than this number."</p>
-
-    <div class="accordion">
-      <div class="accordion-item" onclick="toggleAccordion(this)">
-        <div class="accordion-header">
-          <h3>&#127908; The "Choir" Analogy for Fan-Out Amplification</h3>
-          <span class="accordion-icon">+</span>
-        </div>
-        <div class="accordion-body"><div class="accordion-body-inner">
-          <p>Imagine a choir with 100 singers. Each singer is 99% reliable (meaning they have a 1% chance of coughing during a song). What are the chances the choir gets through a song with <strong>zero</strong> coughing?</p>
-          <p style="margin: 12px 0; font-family: 'JetBrains Mono', monospace; font-weight: 600; text-align: center; font-size: 1.1em; color: var(--accent);">0.99^100 = 36.6%</p>
-          <p>This means the choir will have a coughing interruption <strong>63.4% of the time!</strong></p>
-          <p><strong>System Design Application:</strong> If your frontend calls an API Gateway, and that gateway "fans out" the request to 100 internal microservices to gather data... even if every microservice boasts an incredible P99 latency of 10ms, the parent request will be delayed by a slow sub-service over 60% of the time! You are bound by the slowest link.</p>
-        </div></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 5: THROUGHPUT VS LATENCY -->
-<section id="throughput">
-  <div class="container">
-    <p class="section-label">Core Definitions</p>
-    <h2>5. Latency vs. Throughput</h2>
-    <p>These terms are often used interchangeably by beginners, but they describe entirely different dimensions of performance.</p>
-    
-    <div class="callout info">
-      <span class="callout-icon">&#128641;</span>
-      <div>
-        <strong>Latency:</strong> How long a <em>single</em> request takes from start to finish (Duration / Milliseconds). <br><br>
-        <strong>Throughput:</strong> How much volume the system can handle <em>simultaneously</em> (Capacity / Requests per Second).
-      </div>
-    </div>
-
-    <h3>The Water Pipe Analogy</h3>
-    <p>Latency is the length of the pipe (how long it takes one drop of water to reach the other side). Throughput is the width of the pipe (how many gallons pour out per minute). You can have a very short, thin pipe (low latency, low throughput) or a very long, massive pipe (high latency, high throughput).</p>
-
-    <div class="meme-box">
-      <div class="meme-label">&#128666; THE SNEAKERNET PARADOX</div>
-      <div class="meme-setup">Never underestimate the bandwidth of a station wagon full of hard drives hurtling down the highway.</div>
-      <div class="meme-punchline">If you fill a car with 100 Terabytes of hard drives and drive it from NY to LA, the <strong>Latency</strong> is terrible (4 days). But the <strong>Throughput</strong> is massive (~300 Megabytes per second)! AWS literally offers this as a service called "AWS Snowmobile" (an 18-wheeler truck full of servers).</div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 6: LATENCY BUDGET SIMULATOR -->
-<section id="calculator">
-  <div class="container">
-    <p class="section-label">Architecture Planning</p>
-    <h2>6. Interactive Latency Budget Builder</h2>
-    <p>In a system design interview, your interviewer will give you a "Latency Budget" (e.g., "The API must respond in under 200ms"). Assemble your request path below and see if your architecture survives.</p>
-
-    <div class="sim-container">
-      <h3 style="margin-bottom:16px;">&#9201; Request Pipeline</h3>
-      
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:20px;">
-        <button class="btn btn-secondary" onclick="addStep('TLS Handshake', 30)">+ TLS Handshake (30ms)</button>
-        <button class="btn btn-secondary" onclick="addStep('RAM Cache', 1)">+ Redis Cache (1ms)</button>
-        <button class="btn btn-secondary" onclick="addStep('Same-Region DB', 10)">+ Local DB Query (10ms)</button>
-        <button class="btn btn-secondary" onclick="addStep('Cross-Region Sync', 60)">+ Cross-Region DB Sync (60ms)</button>
-        <button class="btn btn-secondary" onclick="addStep('3rd Party Stripe API', 150)">+ Stripe API Call (150ms)</button>
-      </div>
-
-      <div style="display:flex; justify-content:space-between; font-weight:700; font-size:14px;">
-        <span>Total Latency: <span id="total-latency" style="color:var(--accent);">0</span> ms</span>
-        <span>SLA Budget: 200 ms</span>
-        <button class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="resetBudget()">Reset</button>
-      </div>
-
-      <div class="budget-bar-wrap" id="budget-bar">
-        <div style="width:100%; display:grid; place-items:center; font-size:12px; color:var(--text-muted); font-weight:600;">Empty Pipeline</div>
-      </div>
-
-      <div id="budget-status" style="font-weight:700; text-align:center; margin-top:12px; font-size:14px; color:var(--success);">
-        Status: Within SLA Limits &#10003;
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 7: CODE -->
-<section id="code">
-  <div class="container">
-    <p class="section-label">Show Me the Code</p>
-    <h2>7. Python Tail Latency Benchmarker</h2>
-    <p>A production-ready Python utility demonstrating how site reliability engineers (SREs) measure execution latency and track tail percentiles (p95, p99) instead of averages.</p>
-
-    <div class="code-block">
-      <div class="code-header"><span class="code-lang">Python</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
-      <pre class="code-content" data-code>
-<span class="tok-kw">import</span> time
-<span class="tok-kw">import</span> statistics
-<span class="tok-kw">import</span> random
-
-<span class="tok-kw">def</span> <span class="tok-fn">simulate_db_call</span>():
-    <span class="tok-cmt"># 99% of calls are fast (5ms to 15ms)</span>
-    <span class="tok-cmt"># 1% of calls hit a slow HDD sector / GC pause (500ms)</span>
-    <span class="tok-kw">if</span> random.<span class="tok-fn">random</span>() > <span class="tok-num">0.99</span>:
-        time.<span class="tok-fn">sleep</span>(<span class="tok-num">0.500</span>) 
-    <span class="tok-kw">else</span>:
-        time.<span class="tok-fn">sleep</span>(random.<span class="tok-fn">uniform</span>(<span class="tok-num">0.005</span>, <span class="tok-num">0.015</span>))
-
-<span class="tok-kw">def</span> <span class="tok-fn">benchmark</span>(iterations=<span class="tok-num">500</span>):
-    latencies = []
-    <span class="tok-kw">for</span> _ <span class="tok-kw">in</span> <span class="tok-cls">range</span>(iterations):
-        start = time.<span class="tok-fn">perf_counter</span>()
-        <span class="tok-fn">simulate_db_call</span>()
-        duration_ms = (time.<span class="tok-fn">perf_counter</span>() - start) * <span class="tok-num">1000</span>
-        latencies.<span class="tok-fn">append</span>(duration_ms)
-
-    <span class="tok-cmt"># Calculate percentiles</span>
-    p50 = statistics.<span class="tok-fn">median</span>(latencies)
-    p95 = statistics.<span class="tok-fn">quantiles</span>(latencies, n=<span class="tok-num">20</span>)[<span class="tok-num">18</span>]
-    p99 = statistics.<span class="tok-fn">quantiles</span>(latencies, n=<span class="tok-num">100</span>)[<span class="tok-num">98</span>]
-
-    <span class="tok-fn">print</span>(<span class="tok-str">f"Average Latency: {statistics.mean(latencies):.2f} ms"</span>)
-    <span class="tok-fn">print</span>(<span class="tok-str">f"Median (P50):    {p50:.2f} ms"</span>)
-    <span class="tok-fn">print</span>(<span class="tok-str">f"P99 Tail:        {p99:.2f} ms"</span>)
-
-<span class="tok-kw">if</span> __name__ == <span class="tok-str">"__main__"</span>:
-    <span class="tok-fn">benchmark</span>()</pre>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 8: QUIZ -->
-<section id="quiz">
-  <div class="container">
-    <p class="section-label">Test Yourself</p>
-    <h2>8. Quiz Time &#129514;</h2>
-
-    <div class="quiz-progress">
-      <span id="quiz-score-text" class="quiz-score-display">0 / 4</span>
-      <div class="progress-bar-wrap"><div class="progress-bar" id="quiz-progress-bar" style="width:0%"></div></div>
-      <span id="quiz-q-num" style="font-size:13px;color:var(--text-muted);">0 of 4 answered</span>
-    </div>
-
-    <div class="quiz">
-      <div class="quiz-question">
-        <div class="quiz-q-text">1. Roughly how much slower is a hard disk drive (HDD) lookup compared to a RAM lookup?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,1)"><span class="opt-letter">A</span> About 2 times slower</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,1)"><span class="opt-letter">B</span> About 50 times slower</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,1)"><span class="opt-letter">C</span> About 20,000 times slower</button>
-        </div>
-        <div class="quiz-explanation" id="exp-1">
-          &#10003; <strong>20,000x slower.</strong> At human scale, RAM takes 3 minutes, while an HDD takes 12 months. This massive physical gap is why caching layers are vital.
-        </div>
-      </div>
-
-      <div class="quiz-question">
-        <div class="quiz-q-text">2. According to Little's Law, what happens to Wait Time (W) when the Arrival Rate (&lambda;) approaches the system's maximum processing capacity?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,2)"><span class="opt-letter">A</span> Wait time drops to zero.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,2)"><span class="opt-letter">B</span> Wait time increases exponentially as backlogs pile up in queues.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,2)"><span class="opt-letter">C</span> Wait time remains strictly linear.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-2">
-          &#10003; <strong>Exponential queueing growth.</strong> Just like the Starbucks line, if customers arrive faster than coffee is made, the line length (and wait time) grows toward infinity until the system crashes.
-        </div>
-      </div>
-
-      <div class="quiz-question">
-        <div class="quiz-q-text">3. Why do system architects obsess over P99 Tail Latency instead of Average Latency?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,3)"><span class="opt-letter">A</span> Average latency is difficult to calculate in SQL.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,3)"><span class="opt-letter">B</span> Average latency hides painful outliers and tail-end spikes. Furthermore, due to Fan-Out amplification, that 1% spike can affect over 60% of parent requests.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,3)"><span class="opt-letter">C</span> P99 always looks better to investors.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-3">
-          &#10003; <strong>Hiding outliers.</strong> Averages smooth out severe performance degradation affecting a minority of requests. P99 exposes the reality of your slowest, most frustrated users.
-        </div>
-      </div>
-
-      <div class="quiz-question">
-        <div class="quiz-q-text">4. What is the fundamental difference between Latency and Throughput?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,4)"><span class="opt-letter">A</span> Latency measures bandwidth while throughput measures time.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,4)"><span class="opt-letter">B</span> Latency is the time a single request takes (duration); throughput is the volume of requests handled per second (capacity).</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,4)"><span class="opt-letter">C</span> They are identical terms.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-4">
-          &#10003; <strong>Duration vs Capacity.</strong> The speed limit on the highway (Latency) vs the number of lanes on the highway (Throughput).
-        </div>
-      </div>
-    </div>
-
-    <div id="quiz-final" style="display:none;" class="callout tip">
-      <span class="callout-icon">&#127881;</span>
-      <div id="quiz-final-text"></div>
-    </div>
-  </div>
-</section>
-
-<footer class="page-footer">
-  <div class="container">
-    <div class="meme-box" style="text-align:center;">
-      <div class="meme-label" style="justify-content:center;">&#128187; Fundamentals is the key</div>
-      <div class="meme-setup">Me optimizing a loop from O(N) to O(1) to save 0.001ms while our unindexed database query takes 450ms:</div>
-      <div class="meme-punchline" style="margin-top:8px;">"Performance engineer mastermind." 🧠</div>
-    </div>
-    <div class="footer-nav">
-      <a href="3(2nd)-LoadBalancing-Proxies.html">&#8592; Load Balancing & Proxies</a>
-      <a href="#">Coming soon &#8594;</a>
-    </div>
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
   </div>
 </footer>
 
-<button class="scroll-top" id="scroll-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Scroll to top">&#8593;</button>
-
+<script src="../assets/course.js"></script>
 <script>
-// --- UI Helpers ---
-function toggleAccordion(item) {
-  const body = item.querySelector('.accordion-body');
-  const inner = item.querySelector('.accordion-body-inner');
-  const isOpen = item.classList.contains('open');
-  document.querySelectorAll('.accordion-item').forEach(i => {
-    if(i !== item) {
-      i.classList.remove('open');
-      i.querySelector('.accordion-body').style.maxHeight = '0';
+(function () {
+  const { $, challenge, seg } = window.Course;
+  const NS = 'http://www.w3.org/2000/svg';
+
+  // Queueing curve
+  (function () {
+    let d = '';
+    for (let r = 0; r <= 0.95; r += 0.01) {
+      const w = 1 / (1 - r);
+      const x = 60 + r * 630, y = 200 - Math.min(20, w) / 20 * 184;
+      d += (r === 0 ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1) + ' ';
     }
-  });
-  if (!isOpen) {
-    item.classList.add('open');
-    setTimeout(() => { body.style.maxHeight = inner.scrollHeight + 50 + 'px'; }, 10);
-  } else {
-    item.classList.remove('open');
-    body.style.maxHeight = '0';
-  }
-}
+    $('#qcurve').setAttribute('d', d);
+  })();
 
-// --- Little's Law Calculator ---
-function calcLittle() {
-  const lambda = parseFloat(document.getElementById('ll-lambda').value) || 0;
-  const w = parseFloat(document.getElementById('ll-w').value) || 0;
-  const result = lambda * w;
-  document.getElementById('ll-l').textContent = result.toFixed(1);
-}
-// Init on load
-document.addEventListener('DOMContentLoaded', calcLittle);
+  // Tail latency simulator
+  const svg = $('#tl-chart');
+  const el = (tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  let mode = 'none';
+  const REQS = 5000, HEDGE_AT = 0.070, TIMEOUT = 0.150;
 
-// --- Latency Budget Simulator ---
-let pipelineSteps = [];
-const colors = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea'];
-
-function addStep(name, ms) {
-  pipelineSteps.push({ name, ms });
-  renderBudget();
-}
-
-function resetBudget() {
-  pipelineSteps = [];
-  renderBudget();
-}
-
-function renderBudget() {
-  const bar = document.getElementById('budget-bar');
-  const totalEl = document.getElementById('total-latency');
-  const statusEl = document.getElementById('budget-status');
-  
-  const total = pipelineSteps.reduce((acc, curr) => acc + curr.ms, 0);
-  totalEl.textContent = total;
-
-  if (pipelineSteps.length === 0) {
-    bar.innerHTML = '<div style="width:100%; display:grid; place-items:center; font-size:12px; color:var(--text-muted); font-weight:600;">Empty Pipeline</div>';
-    statusEl.innerHTML = 'Status: Within SLA Limits ✓';
-    statusEl.style.color = 'var(--success)';
-    return;
+  function run() {
+    const N = +$('#tl-n').value;
+    $('#tl-n-o').textContent = N;
+    let seed = 99;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const call = () => rnd() < 0.01 ? { t: 0.8 + rnd() * 1.2, slow: true } : { t: 0.02 + rnd() * 0.04, slow: false };
+    const lat = [], slowFlags = [];
+    let calls = 0, extra = 0, degraded = 0;
+    for (let i = 0; i < REQS; i++) {
+      let worst = 0, hitSlow = false, missing = false;
+      for (let k = 0; k < N; k++) {
+        let c = call(); calls++;
+        if (c.slow) hitSlow = true;
+        let t = c.t;
+        if (mode === 'hedge' && t > HEDGE_AT) { const h = call(); extra++; t = Math.min(t, HEDGE_AT + h.t); }
+        if (mode === 'timeout' && t > TIMEOUT) { t = TIMEOUT; missing = true; }
+        worst = Math.max(worst, t);
+      }
+      if (missing) degraded++;
+      lat.push(worst + 0.015); slowFlags.push(hitSlow);
+    }
+    const sorted = lat.slice().sort((a, b) => a - b);
+    const pct = p => sorted[Math.min(REQS - 1, Math.floor(p * REQS))];
+    const mean = lat.reduce((a, b) => a + b, 0) / REQS;
+    const stats = { mean, p50: pct(0.5), p99: pct(0.99), slowShare: slowFlags.filter(Boolean).length / REQS, extra: extra / calls, degraded: degraded / REQS, N };
+    draw(lat, slowFlags, stats);
+    return stats;
   }
 
-  bar.innerHTML = '';
-  pipelineSteps.forEach((step, idx) => {
-    const pct = Math.max(8, (step.ms / Math.max(200, total)) * 100);
-    const seg = document.createElement('div');
-    seg.className = 'budget-segment';
-    seg.style.width = pct + '%';
-    seg.style.backgroundColor = colors[idx % colors.length];
-    seg.title = `${step.name}: ${step.ms}ms`;
-    seg.textContent = `${step.ms}ms`;
-    bar.appendChild(seg);
-  });
-
-  if (total > 200) {
-    statusEl.innerHTML = 'Status: SLA BREACHED (>200ms)! Users will bounce 🚨';
-    statusEl.style.color = 'var(--danger)';
-  } else {
-    statusEl.innerHTML = 'Status: Within SLA Limits ✓';
-    statusEl.style.color = 'var(--success)';
-  }
-}
-
-function copyCode(btn) {
-  const code = btn.closest('.code-block').querySelector('[data-code]');
-  navigator.clipboard.writeText(code.innerText || code.textContent).then(() => {
-    btn.textContent = 'Copied!';
-    setTimeout(() => btn.textContent = 'Copy', 2000);
-  });
-}
-
-// --- Quiz Logic ---
-let quizScore = 0, questionsAnswered = 0;
-
-function checkAnswer(btn, isCorrect, qNum) {
-  const q = btn.closest('.quiz-question');
-  if (q.querySelector('.correct')) return;
-  questionsAnswered++;
-  q.querySelectorAll('.quiz-option').forEach(o => o.disabled = true);
-  if (isCorrect) {
-    btn.classList.add('correct');
-    quizScore++;
-  } else {
-    btn.classList.add('wrong');
-    q.querySelectorAll('.quiz-option').forEach(o => {
-      if (o.getAttribute('onclick') && o.getAttribute('onclick').includes('true')) o.classList.add('correct');
+  // log-scale x axis from 10 ms to 3 s
+  const XL = 40, XR = 706, LO = Math.log10(0.01), HI = Math.log10(3);
+  const xs = t => XL + (Math.log10(Math.max(0.01, Math.min(3, t))) - LO) / (HI - LO) * (XR - XL);
+  function draw(lat, slowFlags, s) {
+    svg.innerHTML = '';
+    const BINS = 60, counts = new Array(BINS).fill(0), slowC = new Array(BINS).fill(0);
+    lat.forEach((t, i) => { const b = Math.min(BINS - 1, Math.max(0, Math.floor((xs(t) - XL) / (XR - XL) * BINS))); counts[b]++; if (slowFlags[i]) slowC[b]++; });
+    const max = Math.max(...counts), bw = (XR - XL) / BINS;
+    const h = c => c === 0 ? 0 : Math.max(2, Math.sqrt(c / max) * 170);
+    counts.forEach((c, b) => {
+      if (!c) return;
+      const isSlow = slowC[b] > c / 2;
+      el('rect', { x: XL + b * bw + 1, y: 200 - h(c), width: bw - 2, height: h(c), class: 'bar' + (isSlow ? ' slow' : '') });
+    });
+    el('line', { x1: XL, x2: XR, y1: 200, y2: 200, class: 'axis' });
+    [0.01, 0.03, 0.1, 0.3, 1, 3].forEach(t => el('text', { x: xs(t), y: 218, class: 't-s mid' }, t < 1 ? Math.round(t * 1000) + ' ms' : t + ' s'));
+    el('text', { x: XL, y: 244, class: 't-s' }, 'bar height is square-root scaled so the rare slow requests stay visible');
+    const marks = [['mean', s.mean, 20], ['p50', s.p50, 36], ['p99', s.p99, 52]];
+    marks.forEach(([k, v, y]) => {
+      el('line', { x1: xs(v), x2: xs(v), y1: 14, y2: 200, class: 'mk mk-' + k });
+      const right = xs(v) > 600;
+      el('text', { x: right ? xs(v) - 5 : xs(v) + 5, y, class: 'lbl-' + k, 'text-anchor': right ? 'end' : 'start' },`${k} ${v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s'}`);
     });
   }
-  const exp = document.getElementById('exp-' + qNum);
-  exp.classList.add('show', isCorrect ? 'correct-exp' : 'wrong-exp');
-  document.getElementById('quiz-score-text').textContent = quizScore + ' / 4';
-  document.getElementById('quiz-q-num').textContent = questionsAnswered + ' of 4 answered';
-  document.getElementById('quiz-progress-bar').style.width = (questionsAnswered / 4 * 100) + '%';
 
-  if (questionsAnswered === 4) {
-    const final = document.getElementById('quiz-final');
-    const finalText = document.getElementById('quiz-final-text');
-    final.style.display = 'flex';
-    const msgs = [
-      'Rough start. Re-read the hardware and network numbers.',
-      'Decent attempt! A couple of gaps to fill in regarding queueing theory and percentiles.',
-      'Solid! You clearly understand performance constraints.',
-      'Perfect score! You understand hardware and network latency at a master level. Ship it.'
-    ];
-    finalText.innerHTML = '<strong>' + quizScore + '/4 &#8212;</strong> ' + msgs[quizScore];
-    final.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const fmt = v => v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s';
+  function update() {
+    const s = run();
+    $('#tl-mean').textContent = fmt(s.mean);
+    $('#tl-p50').textContent = fmt(s.p50);
+    const p = $('#tl-p99'); p.textContent = fmt(s.p99); p.className = s.p99 < 0.3 ? 'good' : 'bad';
+    $('#tl-slow').textContent = (s.slowShare * 100).toFixed(1) + '%';
+    const ex = $('#tl-extra'); ex.textContent = (s.extra * 100).toFixed(1) + '%'; ex.className = s.extra < 0.1 ? '' : 'warn';
+    const dg = $('#tl-deg'); dg.textContent = (s.degraded * 100).toFixed(1) + '%'; dg.className = s.degraded > 0 ? 'warn' : '';
+    if (s.N >= 40 && s.p99 < 0.3) challenge($('#tl-ch1'), true);
+    if (s.N >= 40 && s.p99 < 0.3 && s.degraded === 0 && s.extra < 0.1) challenge($('#tl-ch2'), true);
   }
-}
-
-// Scroll top
-window.addEventListener('scroll', () => {
-  document.getElementById('scroll-top').classList.toggle('visible', window.scrollY > 400);
-});
+  $('#tl-n').addEventListener('input', update);
+  seg($('#tl-fix'), v => { mode = v; update(); });
+  update();
+})();
 </script>
 </body>
 </html>

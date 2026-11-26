@@ -1,787 +1,287 @@
 ﻿<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>System Design Visual &amp; Interactive Notes</title>
-  <meta name="description" content="A comprehensive, public library of interactive System Design notes. Featuring animated diagrams, live simulations, real-world case studies, and zero boring walls of text.">
-  <style>
-    :root {
-      --bg: #fafaf9;
-      --surface: #ffffff;
-      --surface-hover: #f5f5f4;
-      --border: #e7e5e4;
-      --border-subtle: #f5f5f4;
-      --text: #1c1917;
-      --text-secondary: #57534e;
-      --text-tertiary: #a8a29e;
-      --accent: #2563eb;
-      --accent-light: #eff6ff;
-      --accent-border: #bfdbfe;
-      --success: #16a34a;
-      --success-light: #f0fdf4;
-      --success-border: #bbf7d0;
-      --warning: #d97706;
-      --warning-light: #fffbeb;
-      --warning-border: #fde68a;
-      --code-bg: #1c1917;
-      --radius-sm: 6px;
-      --radius: 10px;
-      --radius-lg: 16px;
-      --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
-      --shadow: 0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -2px rgba(0,0,0,0.05);
-      --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.06), 0 4px 6px -4px rgba(0,0,0,0.04);
-      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Helvetica, Arial, sans-serif;
-      --mono: "JetBrains Mono", "Fira Code", monospace;
-    }
-
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: var(--font);
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .container {
-      max-width: 1100px;
-      margin: 0 auto;
-      padding: 0 24px;
-      width: 100%;
-    }
-
-    /* Navigation */
-    .nav {
-      background: rgba(250, 250, 249, 0.85);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
-      position: sticky;
-      top: 0;
-      z-index: 50;
-    }
-    .nav-inner {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      height: 64px;
-    }
-    .logo {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 17px;
-      text-decoration: none;
-      color: var(--text);
-      letter-spacing: -0.02em;
-    }
-    .logo-badge {
-      font-size: 11px;
-      background: var(--accent-light);
-      color: var(--accent);
-      padding: 2px 8px;
-      border-radius: 12px;
-      border: 1px solid var(--accent-border);
-      font-weight: 600;
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-    }
-    .nav-link {
-      color: var(--text-secondary);
-      text-decoration: none;
-      font-size: 14px;
-      font-weight: 500;
-      transition: color 0.15s;
-    }
-    .nav-link:hover { color: var(--text); }
-    .btn-github {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      font-size: 13px;
-      font-weight: 600;
-      text-decoration: none;
-      transition: all 0.15s;
-      box-shadow: var(--shadow-sm);
-    }
-    .btn-github:hover {
-      background: var(--surface-hover);
-      border-color: #d6d3d1;
-      transform: translateY(-1px);
-    }
-
-    /* Hero */
-    .hero {
-      padding: 72px 0 48px;
-      text-align: center;
-    }
-    .hero-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 14px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--text-secondary);
-      margin-bottom: 20px;
-      box-shadow: var(--shadow-sm);
-    }
-    .hero-title {
-      font-size: 3.2em;
-      font-weight: 800;
-      letter-spacing: -0.035em;
-      line-height: 1.15;
-      margin-bottom: 18px;
-      color: var(--text);
-    }
-    .hero-title .highlight {
-      background: linear-gradient(135deg, #2563eb, #7c3aed);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    .hero-subtitle {
-      font-size: 1.25em;
-      color: var(--text-secondary);
-      max-width: 680px;
-      margin: 0 auto 36px;
-      font-weight: 400;
-      line-height: 1.6;
-    }
-
-    /* Search & Filters */
-    .controls {
-      max-width: 720px;
-      margin: 0 auto 48px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    .search-box {
-      position: relative;
-      width: 100%;
-    }
-    .search-input {
-      width: 100%;
-      padding: 14px 18px 14px 44px;
-      font-size: 15px;
-      font-family: inherit;
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      background: var(--surface);
-      color: var(--text);
-      outline: none;
-      transition: all 0.2s;
-      box-shadow: var(--shadow-sm);
-    }
-    .search-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(37,99,235,0.12);
-    }
-    .search-icon {
-      position: absolute;
-      left: 16px;
-      top: 50%;
-      transform: translateY(-50%);
-      font-size: 16px;
-      color: var(--text-tertiary);
-      pointer-events: none;
-    }
-    .filter-pills {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      justify-content: center;
-    }
-    .filter-pill {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      padding: 6px 14px;
-      border-radius: 20px;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--text-secondary);
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    .filter-pill:hover {
-      background: var(--surface-hover);
-      color: var(--text);
-    }
-    .filter-pill.active {
-      background: var(--text);
-      color: var(--surface);
-      border-color: var(--text);
-    }
-
-    /* Feature Pillars */
-    .pillars {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 16px;
-      margin-bottom: 56px;
-    }
-    .pillar-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 20px;
-      box-shadow: var(--shadow-sm);
-    }
-    .pillar-icon {
-      font-size: 24px;
-      margin-bottom: 10px;
-      display: block;
-    }
-    .pillar-title {
-      font-size: 15px;
-      font-weight: 700;
-      margin-bottom: 6px;
-      letter-spacing: -0.01em;
-    }
-    .pillar-desc {
-      font-size: 13px;
-      color: var(--text-secondary);
-      line-height: 1.5;
-    }
-
-    /* Module Section */
-    .module-group {
-      margin-bottom: 48px;
-    }
-    .module-header {
-      display: flex;
-      align-items: baseline;
-      gap: 12px;
-      margin-bottom: 20px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--border);
-    }
-    .module-num {
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--accent);
-      background: var(--accent-light);
-      padding: 2px 8px;
-      border-radius: var(--radius-sm);
-    }
-    .module-title {
-      font-size: 20px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-
-    /* Topics Grid */
-    .topics-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-      gap: 16px;
-    }
-    .topic-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 22px;
-      text-decoration: none;
-      color: inherit;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-      box-shadow: var(--shadow-sm);
-      position: relative;
-    }
-    .topic-card.available:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--shadow-lg);
-      border-color: #cbd5e1;
-    }
-    .topic-card.disabled {
-      opacity: 0.65;
-      cursor: not-allowed;
-      background: #fafaf9;
-    }
-    .card-top {
-      margin-bottom: 14px;
-    }
-    .card-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 10px;
-    }
-    .card-status {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      padding: 2px 8px;
-      border-radius: 12px;
-    }
-    .status-live {
-      background: var(--success-light);
-      color: var(--success);
-      border: 1px solid var(--success-border);
-    }
-    .status-soon {
-      background: var(--surface-hover);
-      color: var(--text-tertiary);
-      border: 1px solid var(--border);
-    }
-    .card-time {
-      font-size: 12px;
-      color: var(--text-tertiary);
-    }
-    .card-title {
-      font-size: 17px;
-      font-weight: 700;
-      letter-spacing: -0.015em;
-      margin-bottom: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .card-arrow {
-      font-size: 16px;
-      color: var(--text-tertiary);
-      transition: transform 0.15s, color 0.15s;
-    }
-    .topic-card.available:hover .card-arrow {
-      transform: translateX(4px);
-      color: var(--accent);
-    }
-    .card-desc {
-      font-size: 13.5px;
-      color: var(--text-secondary);
-      line-height: 1.55;
-    }
-    .card-tags {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-      margin-top: 14px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border-subtle);
-    }
-    .card-tag {
-      font-size: 11px;
-      font-family: var(--mono);
-      background: var(--surface-hover);
-      color: var(--text-secondary);
-      padding: 2px 6px;
-      border-radius: 4px;
-    }
-
-    /* Footer */
-    .footer {
-      margin-top: auto;
-      border-top: 1px solid var(--border);
-      padding: 40px 0;
-      text-align: center;
-      background: var(--surface);
-    }
-    .footer-text {
-      font-size: 13.5px;
-      color: var(--text-secondary);
-      margin-bottom: 8px;
-    }
-    .footer-sub {
-      font-size: 12px;
-      color: var(--text-tertiary);
-    }
-
-    @media (max-width: 640px) {
-      .hero-title { font-size: 2.2em; }
-      .hero { padding: 48px 0 32px; }
-      .topics-grid { grid-template-columns: 1fr; }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System Design Notes</title>
+<meta name="description" content="Learn system design by following one app, Crumb, from a laptop under a desk to a recommender serving two continents. Every lesson is the next thing that breaks, with simulators, real outages and the maths behind them.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="assets/course.css">
+<style>
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+  .hero { padding: 72px 0 36px; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 40px; align-items: end; }
+  .hero h1 { font-size: clamp(2.4rem, 5.4vw, 4.1rem); line-height: 1.02; letter-spacing: -0.032em; margin-bottom: 1.2rem; max-width: 16ch; }
+  .hero p { font-size: 1.18rem; color: var(--ink-2); max-width: 36rem; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 1.4rem; }
+  .hero-side { border-left: 2px solid var(--rule-strong); padding-left: 22px; color: var(--muted); font-size: .98rem; }
+  .hero-side p { font-size: .98rem; color: var(--muted); }
+  .hero-side b { color: var(--ink); }
+  .map { margin: 8px 0 56px; }
+  .map-frame { border: 1px solid var(--rule); border-radius: var(--r-lg); padding: 18px; background-color: var(--surface);
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 22px 22px; }
+  .map svg { display: block; width: 100%; height: auto; }
+  .map a .hit { fill: transparent; }
+  .map a:hover .box, .map a:focus .box { stroke-width: 2.5; }
+  .map a:focus { outline: none; }
+  .map a:focus-visible .box { stroke: var(--teal); stroke-width: 3; }
+  .map .badge { fill: var(--ink); } .map .badge-t { fill: var(--paper); font: 700 12px var(--mono); text-anchor: middle; }
+  .map a.seen .badge { fill: var(--green); }
+  .map-cap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 12px; color: var(--muted); font-size: .9rem; }
+  .map-mobile { display: none; }
+  h2.sec { font-size: clamp(1.6rem, 2.6vw, 2.1rem); margin: 0 0 .4rem; }
+  .sec-intro { color: var(--muted); max-width: 40rem; margin-bottom: 1.6rem; }
+  .course { list-style: none; padding: 0; margin: 0 0 64px; border-top: 1px solid var(--rule); }
+  .course li { margin: 0; border-bottom: 1px solid var(--rule); }
+  .course a { display: grid; grid-template-columns: 72px minmax(0, 1fr) 150px; gap: 18px; align-items: baseline; padding: 20px 6px; color: var(--ink); text-decoration: none; }
+  .course a:hover { background: var(--surface); }
+  .course .num { font: 700 1.9rem/1 var(--mono); color: transparent; -webkit-text-stroke: 1.2px var(--rule-strong); }
+  .course a:hover .num { -webkit-text-stroke-color: var(--teal); }
+  .course h3 { margin: 0 0 4px; font-size: 1.28rem; }
+  .course .crisis { color: var(--ink-2); margin: 0; }
+  .course .topics { color: var(--muted); font-size: .88rem; margin: 6px 0 0; }
+  .course .meta { text-align: right; color: var(--muted); font-size: .86rem; }
+  .course .status { display: block; font-weight: 700; color: var(--green); min-height: 1.2em; }
+  .course .part { display: block; font: 700 .78rem var(--mono); color: var(--teal); margin-bottom: 4px; }
+  .anatomy { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; border: 1px solid var(--rule); border-radius: var(--r-lg); overflow: hidden; margin: 0 0 64px; background: var(--surface); }
+  .anatomy div { padding: 18px; border-right: 1px solid var(--rule); }
+  .anatomy div:last-child { border-right: 0; }
+  .anatomy h4 { margin: 0 0 6px; }
+  .anatomy p { margin: 0; color: var(--muted); font-size: .92rem; }
+  .soon { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 28px; list-style: none; padding: 0; margin: 0 0 40px; }
+  .soon li { margin: 0; padding: 10px 0; border-bottom: 1px dashed var(--rule-strong); color: var(--ink-2); }
+  .soon li span { display: block; color: var(--muted); font-size: .88rem; }
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; padding-top: 44px; } .anatomy { grid-template-columns: 1fr 1fr; } .anatomy div { border-bottom: 1px solid var(--rule); } }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 16px; }
+    .map-frame { display: none; } .map-mobile { display: block; color: var(--muted); }
+    .course a { grid-template-columns: 44px minmax(0, 1fr); }
+    .course .num { font-size: 1.4rem; }
+    .course .meta { grid-column: 2; text-align: left; }
+    .anatomy { grid-template-columns: 1fr; }
+  }
+</style>
 </head>
-<body>
+<body data-home>
+<a class="skip" href="#course">Skip to the lessons</a>
 
-<header class="nav">
-  <div class="container nav-inner">
-    <a href="index.html" class="logo">
-      <span>📐 System Design Notes</span>
-      <span class="logo-badge">Open Source</span>
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
     </a>
-    <div class="nav-links">
-      <a href="#curriculum" class="nav-link">Curriculum</a>
-      <a href="CONTRIBUTING.md" class="nav-link">Contribute</a>
-      <a href="https://github.com/moazzamaliakamonad-byte/System-Design" target="_blank" rel="noreferrer" class="btn-github">
-        <span>⭐ GitHub</span>
-      </a>
-    </div>
+    <span class="top-spacer"></span>
+    <a class="top-link" href="#course">Lessons</a>
+    <a class="top-link" href="https://github.com/moazzamaliakamonad-byte/System-Design">GitHub</a>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
   </div>
 </header>
 
-<main class="container">
-  <section class="hero">
-    <div class="hero-badge">🚀 Interactive Architecture Curriculum</div>
-    <h1 class="hero-title">System Design, <span class="highlight">but it's Fun</span>!</h1>
-    <p class="hero-subtitle">
-      Self-contained, interactive HTML notes designed for clarity.
-      Watch live data flow animations, experiment with transaction simulators, and learn how Netflix, Uber, and Discord scale.
-    </p>
-
-    <div class="controls">
-      <div class="search-box">
-        <span class="search-icon">🔍</span>
-        <input type="text" id="searchInput" class="search-input" placeholder="Search concepts (e.g., Recommendation, ACID, CAP Theorem, Sharding)..." autocomplete="off">
-      </div>
-      <div class="filter-pills" id="filterPills">
-        <button class="filter-pill active" data-category="all">All Topics</button>
-        <button class="filter-pill" data-category="fundamentals">1. Fundamentals</button>
-        <button class="filter-pill" data-category="networking">2. Networking</button>
-        <button class="filter-pill" data-category="databases">3. Databases &amp; Caching</button>
-        <button class="filter-pill" data-category="real-systems">5. Real Systems</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- Feature Pillars -->
-  <section class="pillars">
-    <div class="pillar-card">
-      <span class="pillar-icon">⚡</span>
-      <h3 class="pillar-title">Pure Zero-Dependency</h3>
-      <p class="pillar-desc">Single HTML files. No build steps, no CDNs, no external packages. Download or clone, double-click, and study anywhere.</p>
-    </div>
-    <div class="pillar-card">
-      <span class="pillar-icon">🎮</span>
-      <h3 class="pillar-title">Interactive Simulators</h3>
-      <p class="pillar-desc">Don't just read about rollbacks or cache invalidation. Trigger node crashes and watch write-ahead logs recover data live.</p>
-    </div>
-    <div class="pillar-card">
-      <span class="pillar-icon">🎯</span>
-      <h3 class="pillar-title">Battle-Tested Tradeoffs</h3>
-      <p class="pillar-desc">Every architecture choice comes with compromises. We detail exact real-world stories from Discord, Uber, Netflix, and X.</p>
-    </div>
-  </section>
-
-  <!-- Curriculum Grid -->
-  <section id="curriculum">
-
-    <!-- Module 1: Fundamentals -->
-    <div class="module-group" data-module="fundamentals">
-      <div class="module-header">
-        <span class="module-num">Module 01</span>
-        <h2 class="module-title">Fundamentals &amp; Core Concepts</h2>
-      </div>
-      <div class="topics-grid">
-        
-        <a href="1-fundamentals/0-prerequisites.html" class="topic-card available" data-tags="nodes clusters stateful stateless sync async memory disk prerequisites">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-live">● Available</span>
-              <span class="card-time">⏱️ 10 min read</span>
-            </div>
-            <h3 class="card-title">0. Prerequisites &amp; Jargon <span class="card-arrow">→</span></h3>
-            <p class="card-desc">The absolute basics. Understand nodes, clusters, stateful vs stateless, and synchronous vs asynchronous communication before diving in.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">Stateful Simulator</span>
-            <span class="card-tag">Async UI Demo</span>
-            <span class="card-tag">Glossary</span>
-          </div>
-        </a>
-
-        <a href="1-fundamentals/1-Storage.html" class="topic-card available" data-tags="storage sql nosql acid base sharding replication indexing mongodb redis cassandra">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-live">● Available</span>
-              <span class="card-time">⏱️ 20 min read</span>
-            </div>
-            <h3 class="card-title">1. Storage Paradigms &amp; Guarantees <span class="card-arrow">→</span></h3>
-            <p class="card-desc">Relational, Document, Key-Value, Wide-Column, Graph. ACID vs. BASE, WAL transaction simulator, indexing, and real-world architectures.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">WAL Simulator</span>
-            <span class="card-tag">ACID vs BASE</span>
-            <span class="card-tag">PostgreSQL</span>
-          </div>
-        </a>
-
-        <a href="1-fundamentals/2-Scalability.html" class="topic-card available" data-tags="scalability vertical horizontal load autoscaling stateless shared-nothing bottleneck consistent hashing">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-live">● Available</span>
-              <span class="card-time">⏱️ 20 min read</span>
-            </div>
-            <h3 class="card-title">2. Scalability: Vertical vs. Horizontal <span class="card-arrow">→</span></h3>
-            <p class="card-desc">Vertical and horizontal scaling, stateless services, autoscaling, sharding, consistent hashing, and finding the bottleneck.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">Stateless Services</span>
-            <span class="card-tag">Autoscaling</span>
-            <span class="card-tag">Bottlenecks</span>
-          </div>
-        </a>
-
-        <a href="1-fundamentals/3-protocols.html" class="topic-card available" data-tags="networking protocols tcp udp ip http https rest graphql grpc websockets sse real-time">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-live">● Available</span>
-              <span class="card-time">⏱️ 25 min read</span>
-            </div>
-            <h3 class="card-title">3. Network Protocols &amp; APIs <span class="card-arrow">→</span></h3>
-            <p class="card-desc">How computers actually talk. TCP vs UDP handshakes, REST vs GraphQL vs gRPC tradeoffs, and real-time WebSockets vs SSE.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">TCP Simulator</span>
-            <span class="card-tag">gRPC / REST</span>
-            <span class="card-tag">WebSockets</span>
-          </div>
-        </a>
-
-        <a href="1-fundamentals/3(2nd)-LoadBalancing-Proxies.html" class="topic-card available" data-tags="load balancing forward reverse proxy l4 l7 round robin sticky sessions algorithms">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-live">● Available</span>
-              <span class="card-time">⏱️ 20 min read</span>
-            </div>
-            <h3 class="card-title">4. Load Balancing &amp; Proxies <span class="card-arrow">→</span></h3>
-            <p class="card-desc">Forward vs Reverse Proxies, Layer 4 vs Layer 7 load balancing, health checks, and traffic routing algorithms like Round Robin.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">Traffic Visualizer</span>
-            <span class="card-tag">L4 vs L7</span>
-            <span class="card-tag">Reverse Proxy</span>
-          </div>
-        </a>
-
-        <a href="1-fundamentals/4-Latency-Throughput.html" class="topic-card available" data-tags="latency throughput p99 p95 little's law slas slos tail amplification hardware network">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-live">● Available</span>
-              <span class="card-time">⏱️ 40 min read</span>
-            </div>
-            <h3 class="card-title">5. Latency &amp; Throughput <span class="card-arrow">→</span></h3>
-            <p class="card-desc">The brutal physics of hardware limits. Understanding RAM vs SSD speeds, Little's law, and why P99 tail latency matters more than averages.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">Little's Law Sim</span>
-            <span class="card-tag">P99 Percentiles</span>
-            <span class="card-tag">Fan-Out</span>
-          </div>
-        </a>
-
-        <a href="1-fundamentals/5-Fault-Tolerance.html" class="topic-card available" data-tags="fault tolerance redundancy spof active passive multi master heartbeat replica failover">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-live">● Available</span>
-              <span class="card-time">⏱️ 30 min read</span>
-            </div>
-            <h3 class="card-title">6. Fault Tolerance &amp; Redundancy <span class="card-arrow">→</span></h3>
-            <p class="card-desc">Surviving node crashes. SPOFs, Active-Active vs Active-Passive redundancy, heartbeats, and automated replica promotion.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">Failover Simulator</span>
-            <span class="card-tag">Master/Slave</span>
-            <span class="card-tag">Backoff Retries</span>
-          </div>
-        </a>
-
-        <a href="1-fundamentals/6-CAP-Theorem.html" class="topic-card available" data-tags="cap theorem consistency availability partition split-brain network failure cp ap">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-live">● Available</span>
-              <span class="card-time">⏱️ 20 min read</span>
-            </div>
-            <h3 class="card-title">7. The CAP Theorem <span class="card-arrow">→</span></h3>
-            <p class="card-desc">The inescapable dilemma of distributed networks. Understanding the exact tradeoffs between CP vs AP datastores during a network partition.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">Split-Brain Sim</span>
-            <span class="card-tag">CP vs AP</span>
-            <span class="card-tag">Network Partitions</span>
-          </div>
-        </a>
-      </div>
-    </div>
-
-    <!-- Module 2: Networking -->
-    <div class="module-group" data-module="networking">
-      <div class="module-header">
-        <span class="module-num">Module 02</span>
-        <h2 class="module-title">Advanced Networking &amp; Edge Delivery</h2>
-      </div>
-      <div class="topics-grid">
-        <div class="topic-card disabled" data-tags="dns authoritative recursive anycast ttl resolution">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-soon">In Queue</span>
-              <span class="card-time">⏱️ ~15 min</span>
-            </div>
-            <h3 class="card-title">1. DNS: The Internet's Phonebook</h3>
-            <p class="card-desc">How domain resolution actually works: Recursive resolvers, Root servers, TLDs, Authoritative servers, Anycast routing, and GeoDNS.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">DNS Simulator</span>
-            <span class="card-tag">Anycast</span>
-            <span class="card-tag">Geo-Routing</span>
-          </div>
-        </div>
-
-        <div class="topic-card disabled" data-tags="cdn edge caching cloudflare pop cache invalidation">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-soon">In Queue</span>
-              <span class="card-time">⏱️ ~15 min</span>
-            </div>
-            <h3 class="card-title">2. CDNs &amp; Edge Caching</h3>
-            <p class="card-desc">Points of Presence (PoPs), Cache-Control headers, dynamic vs. static edge caching, and edge computing.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">Cloudflare</span>
-            <span class="card-tag">Edge Nodes</span>
-            <span class="card-tag">Invalidation</span>
-          </div>
+<main>
+  <div class="wrap">
+    <section class="hero">
+      <div>
+        <h1>Learn system design by breaking one app, ten times.</h1>
+        <p>Follow Crumb, a recipe app, from a laptop under a desk to a recommendation engine serving two continents. Each lesson starts with the next thing that breaks, and ends with how it got fixed.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="1-fundamentals/0-prerequisites.html" id="start-btn">Start with lesson 0</a>
+          <a class="btn" href="#course">See all lessons</a>
         </div>
       </div>
-    </div>
-
-    <!-- Module 3: Databases & Caching -->
-    <div class="module-group" data-module="databases">
-      <div class="module-header">
-        <span class="module-num">Module 03</span>
-        <h2 class="module-title">Databases, Sharding &amp; Caching Patterns</h2>
+      <div class="hero-side">
+        <p><b>Every lesson has a simulator you can break,</b> a real production outage told accurately, a back-of-envelope puzzle, and a quiz that explains every answer.</p>
+        <p><b>No sign-up, no build step.</b> Plain pages that work in any browser, even offline from a clone. Free and open source.</p>
       </div>
-      <div class="topics-grid">
-        <div class="topic-card disabled" data-tags="caching redis memcached cache-aside write-through write-back lru">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-soon">In Queue</span>
-              <span class="card-time">⏱️ ~20 min</span>
-            </div>
-            <h3 class="card-title">1. Cache Architectures &amp; Eviction</h3>
-            <p class="card-desc">Cache-aside, Read-through, Write-through, Write-behind. Eviction policies: LRU, LFU, FIFO, and cache stampede protection.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">LRU Simulation</span>
-            <span class="card-tag">Cache Stampede</span>
-            <span class="card-tag">Redis</span>
-          </div>
-        </div>
+    </section>
 
-        <div class="topic-card disabled" data-tags="consistent hashing distributed hash ring virtual nodes dynamo cassandra">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-soon">In Queue</span>
-              <span class="card-time">⏱️ ~18 min</span>
-            </div>
-            <h3 class="card-title">2. Consistent Hashing &amp; Virtual Nodes</h3>
-            <p class="card-desc">Solving the N-node reshuffle dilemma. Ring topology, virtual nodes, load balancing factor, and Dynamo-style ring partitioning.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">Ring Visualizer</span>
-            <span class="card-tag">Virtual Nodes</span>
-          </div>
-        </div>
-      </div>
-    </div>
+    <section class="map" aria-labelledby="map-title">
+      <h2 class="visually-hidden" id="map-title">Crumb's architecture</h2>
+      <div class="map-frame">
+        <svg viewBox="0 0 1000 500" role="group" aria-label="Crumb's architecture at the end of the course. Each component links to the lesson where it was built.">
+          <defs><marker id="ma" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
 
-    <!-- Module 5: Real Systems -->
-    <div class="module-group" data-module="real-systems">
-      <div class="module-header">
-        <span class="module-num">Module 05</span>
-        <h2 class="module-title">Real-World Systems &amp; Case Studies</h2>
-      </div>
-      <div class="topics-grid">
-        <a href="real-systems/1-Video-Recommendation.html" class="topic-card available" data-tags="recommendation system machine learning two tower embeddings vector database hsnw candidate generation ranking">
-          <div class="card-top">
-            <div class="card-meta">
-              <span class="card-status status-live">● Available</span>
-              <span class="card-time">⏱️ 30 min read</span>
-            </div>
-            <h3 class="card-title">1. Video Recommendation System <span class="card-arrow">→</span></h3>
-            <p class="card-desc">Design YouTube's recommendation engine. Candidate Generation funnels, Two-Tower Neural Networks, Vector Databases, HNSW, and the Cold Start problem.</p>
-          </div>
-          <div class="card-tags">
-            <span class="card-tag">Vector DB Simulator</span>
-            <span class="card-tag">Two-Tower Model</span>
-            <span class="card-tag">HNSW</span>
-          </div>
-        </a>
-      </div>
-    </div>
+          <rect x="170" y="16" width="600" height="468" rx="18" class="n-soft"/>
+          <text x="190" y="42" class="t-m">US East: Virginia and Ohio</text>
 
-  </section>
+          <!-- connections (drawn first, under the boxes) -->
+          <path d="M136 250 H 196" class="l" marker-end="url(#ma)"/>
+          <path d="M290 250 H 316" class="l" marker-end="url(#ma)"/>
+          <path d="M446 220 C 470 200, 470 120, 486 110" class="l" marker-end="url(#ma)"/>
+          <path d="M446 250 H 486" class="l" marker-end="url(#ma)"/>
+          <path d="M446 280 C 470 300, 470 340, 486 352" class="l" marker-end="url(#ma)"/>
+          <path d="M626 96 H 646" class="l" marker-end="url(#ma)"/>
+          <path d="M626 380 H 646" class="l" marker-end="url(#ma)"/>
+          <path d="M626 360 C 700 360, 760 300, 816 290" class="l-amber dash" marker-end="url(#ma)"/>
+          <text x="900" y="414" class="t-amber mid">replicated across</text><text x="900" y="430" class="t-amber mid">the Atlantic</text>
+
+          <a href="1-fundamentals/0-prerequisites.html" data-page="prerequisites" aria-label="Lesson 0: the words you need. Users and their phones.">
+            <rect class="hit" x="10" y="180" width="128" height="140"/>
+            <rect class="box n-amber" x="16" y="200" width="120" height="100" rx="12"/>
+            <text x="76" y="238" class="t-b mid">people</text><text x="76" y="256" class="t-s mid">phones and</text><text x="76" y="270" class="t-s mid">browsers</text>
+            <circle class="badge" cx="22" cy="204" r="13"/><text class="badge-t" x="22" y="208">0</text>
+          </a>
+
+          <a href="1-fundamentals/3-protocols.html" data-page="protocols" aria-label="Lesson 3: protocols and APIs.">
+            <rect class="hit" x="136" y="190" width="62" height="52"/>
+            <rect class="box n" x="140" y="196" width="54" height="40" rx="8"/>
+            <text x="167" y="213" class="t-s mid">HTTPS</text><text x="167" y="227" class="t-s mid">+ WS</text>
+            <circle class="badge" cx="142" cy="196" r="13"/><text class="badge-t" x="142" y="200">3</text>
+          </a>
+
+          <a href="1-fundamentals/4-load-balancing.html" data-page="load-balancing" aria-label="Lesson 4: load balancing and proxies.">
+            <rect class="hit" x="196" y="170" width="96" height="164"/>
+            <rect class="box n-violet" x="200" y="180" width="90" height="62" rx="10"/><text x="245" y="208" class="t-b mid">LB</text><text x="245" y="224" class="t-s mid">zone A</text>
+            <rect class="box n-violet" x="200" y="258" width="90" height="62" rx="10"/><text x="245" y="286" class="t-b mid">LB</text><text x="245" y="302" class="t-s mid">zone B</text>
+            <circle class="badge" cx="288" cy="182" r="13"/><text class="badge-t" x="288" y="186">4</text>
+          </a>
+
+          <a href="1-fundamentals/2-scalability.html" data-page="scalability" aria-label="Lesson 2: scalability. Autoscaled app servers.">
+            <rect class="hit" x="316" y="170" width="132" height="166"/>
+            <rect class="box n-teal" x="332" y="186" width="110" height="128" rx="10"/>
+            <rect class="box n-teal" x="326" y="192" width="110" height="128" rx="10"/>
+            <rect class="box n-teal" x="320" y="198" width="110" height="128" rx="10"/>
+            <text x="375" y="254" class="t-b mid">app</text><text x="375" y="270" class="t-b mid">servers</text><text x="375" y="290" class="t-s mid">3 to 60, auto</text>
+            <circle class="badge" cx="434" cy="190" r="13"/><text class="badge-t" x="434" y="194">2</text>
+          </a>
+
+          <a href="1-fundamentals/5-latency-throughput.html" data-page="latency-throughput" aria-label="Lesson 5: latency and throughput. The feed fan-out.">
+            <rect class="hit" x="484" y="56" width="146" height="96"/>
+            <rect class="box n" x="490" y="62" width="136" height="84" rx="10"/>
+            <text x="558" y="88" class="t-b mid">feed</text><text x="558" y="104" class="t-s mid">fan-out, 200 ms</text>
+            <path d="M520 120 L 506 136 M540 120 L 534 136 M576 120 L 582 136 M596 120 L 610 136" class="l-faint"/>
+            <circle class="badge" cx="622" cy="64" r="13"/><text class="badge-t" x="622" y="68">5</text>
+          </a>
+
+          <a href="real-systems/1-video-recommendation.html" data-page="video-recommendation" aria-label="Lesson 9: designing a recommendation system.">
+            <rect class="hit" x="646" y="56" width="120" height="96"/>
+            <rect class="box n-green" x="650" y="62" width="110" height="84" rx="10"/>
+            <text x="705" y="92" class="t-b mid">For You</text><text x="705" y="110" class="t-s mid">recommender</text>
+            <circle class="badge" cx="756" cy="64" r="13"/><text class="badge-t" x="756" y="68">9</text>
+          </a>
+
+          <a href="databases/1-consistent-hashing.html" data-page="consistent-hashing" aria-label="Lesson 8: consistent hashing. The cache cluster.">
+            <rect class="hit" x="484" y="192" width="146" height="118"/>
+            <rect class="box n" x="490" y="198" width="136" height="104" rx="10"/>
+            <circle cx="530" cy="250" r="28" class="l"/>
+            <circle cx="530" cy="222" r="5" class="f-teal"/><circle cx="556" cy="258" r="5" class="f-amber"/><circle cx="510" cy="268" r="5" class="f-violet"/>
+            <text x="594" y="244" class="t-b mid">cache</text><text x="594" y="262" class="t-s mid">ring</text>
+            <circle class="badge" cx="622" cy="200" r="13"/><text class="badge-t" x="622" y="204">8</text>
+          </a>
+
+          <a href="1-fundamentals/6-fault-tolerance.html" data-page="fault-tolerance" aria-label="Lesson 6: fault tolerance. Primary database with a synchronous standby.">
+            <rect class="hit" x="484" y="330" width="146" height="110"/>
+            <rect class="box n-red" x="490" y="336" width="136" height="96" rx="10"/>
+            <text x="558" y="362" class="t-b mid">Postgres</text><text x="558" y="380" class="t-s mid">primary +</text><text x="558" y="394" class="t-s mid">sync standby</text>
+            <text x="558" y="418" class="t-s mid">auto failover</text>
+            <circle class="badge" cx="622" cy="338" r="13"/><text class="badge-t" x="622" y="342">6</text>
+          </a>
+
+          <a href="1-fundamentals/1-storage.html" data-page="storage" aria-label="Lesson 1: storage. Object storage for video.">
+            <rect class="hit" x="646" y="330" width="120" height="110"/>
+            <rect class="box n" x="650" y="356" width="110" height="76" rx="10"/>
+            <text x="705" y="386" class="t-b mid">object</text><text x="705" y="402" class="t-b mid">storage</text><text x="705" y="420" class="t-s mid">15 TB video</text>
+            <circle class="badge" cx="756" cy="358" r="13"/><text class="badge-t" x="756" y="362">1</text>
+          </a>
+
+          <a href="1-fundamentals/7-cap-theorem.html" data-page="cap-theorem" aria-label="Lesson 7: the CAP theorem. The Frankfurt region.">
+            <rect class="hit" x="806" y="150" width="190" height="250"/>
+            <rect class="box n-soft" x="812" y="160" width="176" height="230" rx="16"/>
+            <text x="828" y="186" class="t-m">Europe: Frankfurt</text>
+            <rect x="836" y="204" width="128" height="48" rx="8" class="n-teal"/><text x="900" y="233" class="t mid">app + cache</text>
+            <rect x="836" y="268" width="128" height="48" rx="8" class="n"/><text x="900" y="290" class="t mid">replicas</text><text x="900" y="306" class="t-s mid">likes: local</text>
+            <text x="900" y="342" class="t-s mid">seats, payments:</text><text x="900" y="356" class="t-s mid">forwarded to US</text>
+            <circle class="badge" cx="986" cy="164" r="13"/><text class="badge-t" x="986" y="168">7</text>
+          </a>
+        </svg>
+      </div>
+      <div class="map-cap"><span>Crumb at the end of the course. Each numbered part links to the lesson where it was built.</span><span id="progress-note"></span></div>
+      <p class="map-mobile">On a wider screen, this space shows Crumb's final architecture, with every part linked to its lesson. The full list is below.</p>
+    </section>
+
+    <section id="course" aria-labelledby="course-title">
+      <h2 class="sec" id="course-title">The course</h2>
+      <p class="sec-intro">Read in order for the story, or jump to whatever you need. Each lesson stands on its own and links back to the ideas it builds on.</p>
+      <ol class="course">
+        <li><a href="1-fundamentals/0-prerequisites.html" data-page="prerequisites"><span class="num">00</span><div><span class="part">Fundamentals</span><h3>The words you need</h3><p class="crisis">Crumb is one laptop, and it goes to sleep when Moazzam closes the lid.</p><p class="topics">Clients and servers, nodes and clusters, state, sync vs async, how slow is slow</p></div><span class="meta">15 min<span class="status"></span></span></a></li>
+        <li><a href="1-fundamentals/1-storage.html" data-page="storage"><span class="num">01</span><div><span class="part">Fundamentals</span><h3>Storage</h3><p class="crisis">Everything lives in one 9 GB SQLite file, and backups take the site down.</p><p class="topics">Data models, object storage, ACID, write-ahead logs, indexes</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="1-fundamentals/2-scalability.html" data-page="scalability"><span class="num">02</span><div><span class="part">Fundamentals</span><h3>Scalability</h3><p class="crisis">A TV show mentions Crumb and traffic goes up 40 times in 90 seconds.</p><p class="topics">Scale up vs out, autoscaling, Amdahl's law, scaling the database</p></div><span class="meta">25 min<span class="status"></span></span></a></li>
+        <li><a href="1-fundamentals/3-protocols.html" data-page="protocols"><span class="num">03</span><div><span class="part">Fundamentals</span><h3>Protocols and APIs</h3><p class="crisis">5,000 phones ask "anything new?" every two seconds during a live cook-along.</p><p class="topics">TCP and UDP, HTTP/2 and 3, REST vs GraphQL vs gRPC, polling vs SSE vs WebSockets</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="1-fundamentals/4-load-balancing.html" data-page="load-balancing"><span class="num">04</span><div><span class="part">Fundamentals</span><h3>Load balancing and proxies</h3><p class="crisis">Exactly a third of requests fail, and the load balancer thinks everything's fine.</p><p class="topics">Reverse proxies, layer 4 vs 7, algorithms, health checks, draining</p></div><span class="meta">25 min<span class="status"></span></span></a></li>
+        <li><a href="1-fundamentals/5-latency-throughput.html" data-page="latency-throughput"><span class="num">05</span><div><span class="part">Fundamentals</span><h3>Latency and throughput</h3><p class="crisis">The average is 180 ms. The slowest 1% take over 4 seconds.</p><p class="topics">Percentiles, tail latency and fan-out, Little's law, queueing</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="1-fundamentals/6-fault-tolerance.html" data-page="fault-tolerance"><span class="num">06</span><div><span class="part">Fundamentals</span><h3>Fault tolerance</h3><p class="crisis">3:12 a.m. The primary database is gone, and the recovery nearly causes a second outage.</p><p class="topics">Availability maths, replication, failover, retry storms, circuit breakers</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="1-fundamentals/7-cap-theorem.html" data-page="cap-theorem"><span class="num">07</span><div><span class="part">Fundamentals</span><h3>The CAP theorem</h3><p class="crisis">Crumb launches in Europe, the transatlantic link flaps, and one seat is sold twice.</p><p class="topics">Linearizability, partitions, CP vs AP per operation, quorums, PACELC</p></div><span class="meta">25 min<span class="status"></span></span></a></li>
+        <li><a href="databases/1-consistent-hashing.html" data-page="consistent-hashing"><span class="num">08</span><div><span class="part">Databases</span><h3>Consistent hashing</h3><p class="crisis">Adding one cache server empties the cache and pins the database at 100%.</p><p class="topics">Modulo vs the ring, virtual nodes, replica placement, hot keys</p></div><span class="meta">25 min<span class="status"></span></span></a></li>
+        <li><a href="real-systems/1-video-recommendation.html" data-page="video-recommendation"><span class="num">09</span><div><span class="part">Real systems</span><h3>Designing a recommendation system</h3><p class="crisis">"Crumb should know what you want to cook tonight before you do."</p><p class="topics">Requirements, estimates, the funnel, two-tower embeddings, ANN search, cold start</p></div><span class="meta">40 min<span class="status"></span></span></a></li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="how-title">
+      <h2 class="sec" id="how-title">How every lesson works</h2>
+      <p class="sec-intro">Same shape each time, so you always know where you are.</p>
+      <div class="anatomy">
+        <div><h4>The crisis</h4><p>A scene from Crumb's team chat: what just broke, and why it matters.</p></div>
+        <div><h4>The ideas</h4><p>Explained from first principles, with diagrams drawn for the problem at hand.</p></div>
+        <div><h4>The simulator</h4><p>Predict what happens, then try to break it. Each one has challenges to beat.</p></div>
+        <div><h4>The real outage</h4><p>A documented incident from a real company, with sources, showing the same failure at scale.</p></div>
+        <div><h4>The check</h4><p>An estimation puzzle, interview tips, and a quiz that explains every answer.</p></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="soon-title">
+      <h2 class="sec" id="soon-title">Being written</h2>
+      <p class="sec-intro">Crumb isn't done breaking. These are next, roughly in this order.</p>
+      <ul class="soon">
+        <li>Caching patterns<span>Cache-aside, write-through, invalidation, stampedes</span></li>
+        <li>Message queues and streams<span>Kafka, delivery guarantees, the outbox pattern</span></li>
+        <li>DNS and CDNs<span>Resolution, anycast, edge caching</span></li>
+        <li>Rate limiting<span>Token buckets, sliding windows, distributed limits</span></li>
+        <li>Database replication in depth<span>Leaders, followers, lag, multi-leader</span></li>
+        <li>Designing a URL shortener<span>The classic interview question, done properly</span></li>
+      </ul>
+    </section>
+  </div>
 </main>
 
-<footer class="footer">
-  <div class="container">
-    <p class="footer-text">
-      <strong>System Design Visual &amp; Interactive Notes</strong> • Public &amp; Open Source
-    </p>
-    <p class="footer-sub">
-      Crafted with precision by <a href="https://github.com/moazzamaliakamonad-byte" target="_blank" style="color:var(--accent);text-decoration:none;font-weight:600;">Moazzam Ali</a>. Contributions welcome!
-    </p>
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <span><a href="https://github.com/moazzamaliakamonad-byte/System-Design/blob/main/CONTRIBUTING.md">Contribute</a>&nbsp;&nbsp; <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Report a mistake</a></span>
   </div>
 </footer>
 
+<script src="assets/course.js"></script>
 <script>
-  // Search & Filter Logic
-  const searchInput = document.getElementById('searchInput');
-  const filterPills = document.querySelectorAll('.filter-pill');
-  const topicCards = document.querySelectorAll('.topic-card');
-  const moduleGroups = document.querySelectorAll('.module-group');
-
-  let activeCategory = 'all';
-
-  function applyFilters() {
-    const query = searchInput.value.toLowerCase().trim();
-
-    moduleGroups.forEach(group => {
-      const moduleType = group.dataset.module;
-      const categoryMatch = (activeCategory === 'all' || activeCategory === moduleType);
-      
-      let visibleInGroup = 0;
-      const cards = group.querySelectorAll('.topic-card');
-
-      cards.forEach(card => {
-        const text = (card.textContent || '').toLowerCase();
-        const tags = (card.dataset.tags || '').toLowerCase();
-        const matchesQuery = !query || text.includes(query) || tags.includes(query);
-
-        if (categoryMatch && matchesQuery) {
-          card.style.display = 'flex';
-          visibleInGroup++;
-        } else {
-          card.style.display = 'none';
-        }
-      });
-
-      // Show/hide entire module group if no matching cards
-      group.style.display = visibleInGroup > 0 ? 'block' : 'none';
-    });
-  }
-
-  searchInput.addEventListener('input', applyFilters);
-
-  filterPills.forEach(pill => {
-    pill.addEventListener('click', () => {
-      filterPills.forEach(p => p.classList.remove('active'));
-      pill.classList.add('active');
-      activeCategory = pill.dataset.category;
-      applyFilters();
-    });
+(function () {
+  const { $$, store } = window.Course;
+  const seen = store.get('crumb-visited', []);
+  const visited = Array.isArray(seen) ? seen : [];
+  $$('[data-page]').forEach(a => {
+    const page = a.dataset.page;
+    if (!visited.includes(page)) return;
+    a.classList.add('seen');
+    const status = a.querySelector('.status');
+    if (status) {
+      const q = store.get('crumb-quiz:' + page, null);
+      status.textContent = q && q.total ? `quiz ${q.right}/${q.total}` : 'read';
+    }
   });
+  const order = ['prerequisites', 'storage', 'scalability', 'protocols', 'load-balancing', 'latency-throughput', 'fault-tolerance', 'cap-theorem', 'consistent-hashing', 'video-recommendation'];
+  const done = order.filter(p => visited.includes(p)).length;
+  const note = document.getElementById('progress-note');
+  if (done) {
+    note.textContent = `You've opened ${done} of ${order.length} lessons.`;
+    const next = order.find(p => !visited.includes(p));
+    const btn = document.getElementById('start-btn');
+    const link = next && document.querySelector(`.course a[data-page="${next}"]`);
+    if (link) { btn.href = link.getAttribute('href'); btn.textContent = 'Continue: ' + link.querySelector('h3').textContent; }
+  }
+})();
 </script>
 </body>
 </html>

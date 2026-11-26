@@ -230,6 +230,7 @@ svg .f-green { fill: var(--green); } svg .f-ink { fill: var(--ink); } svg .f-mut
 svg .f-rule { fill: var(--rule); } svg .f-surface { fill: var(--surface); } svg .f-paper { fill: var(--paper); }
 svg .f-sunk { fill: var(--sunk); } svg .f-teal-soft { fill: var(--teal-soft); } svg .f-red-soft { fill: var(--red-soft); }
 svg .f-amber-soft { fill: var(--amber-soft); } svg .f-green-soft { fill: var(--green-soft); }
+svg .f-violet { fill: var(--violet); } svg .f-violet-soft { fill: var(--violet-soft); }
 svg .arrow-head { fill: var(--muted); }
 svg .arrow-head-teal { fill: var(--teal); }
 svg .arrow-head-red { fill: var(--red); }
@@ -486,6 +487,7 @@ select { font: 600 0.9rem var(--font); padding: 8px 10px; border-radius: var(--r
   body { font-size: 1rem; }
   .site-top-inner { padding: 0 16px; gap: 10px; }
   .top-where { display: none; }
+  .brand { white-space: nowrap; }
   .lesson-head, .lesson-layout { padding-left: 16px; padding-right: 16px; }
   .figure, .puzzle { padding: 16px; }
   .sim-head, .sim-controls, .challenge, .predict { padding-left: 16px; padding-right: 16px; }
@@ -511,3 +513,5 @@ select { font: 600 0.9rem var(--font); padding: 8px 10px; border-radius: var(--r
   .lesson-layout, .lesson-head { display: block; }
   body { background: #fff; }
 }
+
+@media (max-width: 420px) { .top-link { display: none; } }

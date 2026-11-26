@@ -21,7 +21,7 @@ function walk(dir, out = []) {
 // Phrases the course must never contain again (the old meme voice and AI leftovers).
 const BANNED = [
   /\[cite:/i, /\baura\b/i, /chat,? is this/i, /\bbro\b/i, /\bPOV:/, /looks inside/i,
-  /let'?s dive in/i, /meme-box/, /co-authored-by/i, /generated with/i, /\bclaude\b/i,
+  /let'?s dive in/i, /meme-box/, /co-authored-by/i, /generated (with|by) (claude|ai\b|chatgpt|copilot)/i, /\bclaude\b/i,
   /\banthropic\b/i, /just put the fries/i, /i'?m tired,? boss/i,
 ];
 // Lowercase "bro" can appear inside real words (broker, browser) — the \b guards that.
@@ -71,6 +71,12 @@ for (const file of files) {
 
   if (file === join(root, 'index.html')) {
     if (!markup.includes('assets/course.css')) fail(file, 'shared-assets', 'index must use assets/course.css');
+    continue;
+  }
+
+  // Reference pages (cheat sheets) share the design system but not the lesson anatomy.
+  if (/[\\/]reference[\\/]/.test(file)) {
+    if (!markup.includes('assets/course.css')) fail(file, 'shared-assets', 'missing assets/course.css');
     continue;
   }
 

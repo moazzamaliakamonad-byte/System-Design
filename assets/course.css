@@ -515,3 +515,5 @@ select { font: 600 0.9rem var(--font); padding: 8px 10px; border-radius: var(--r
 }
 
 @media (max-width: 420px) { .top-link { display: none; } }
+.check { display: inline-flex; gap: 8px; align-items: center; font-weight: 700; font-size: .9rem; cursor: pointer; }
+.check input { accent-color: var(--teal); width: 16px; height: 16px; }

@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Caching | System Design Notes</title>
+<meta name="description" content="Where caches live, cache-aside vs write-through vs write-behind, TTLs and invalidation, the race that serves stale data, eviction policies, and cache stampedes. With a stampede simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  #st-chart .load { fill: none; stroke: var(--amber); stroke-width: 2.2; }
+  #st-chart .area { fill: var(--amber-soft); }
+  #st-chart .cap { stroke: var(--red); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  #st-chart .grid-l { stroke: var(--rule); }
+  #st-chart .exp { stroke: var(--muted); stroke-dasharray: 2 4; }
+</style>
+</head>
+<body data-page="caching">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Databases</a> / Lesson 10</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">10</div>
+  <div>
+    <p class="lesson-kicker">Databases, lesson 10 of 18</p>
+    <h1>Caching</h1>
+    <p class="lesson-dek">A cache makes slow things fast by remembering answers. That's the easy half. The hard half is deciding when a remembered answer is no longer true, and what happens in the instant it stops being remembered.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Builds on <a href="1-consistent-hashing.html">consistent hashing</a></li>
+      <li>You'll leave able to pick a caching pattern and defend against stampedes and stale data</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">Peanuts, and 6 p.m.</a></li>
+        <li><a href="#layers">Where caches live</a></li>
+        <li><a href="#hitrate">The hit-rate maths</a></li>
+        <li><a href="#patterns">Read and write patterns</a></li>
+        <li><a href="#invalidation">Invalidation</a></li>
+        <li><a href="#eviction">Eviction</a></li>
+        <li><a href="#stampede">Stampedes</a></li>
+        <li><a href="#stsim">Simulator: 6 p.m.</a></li>
+        <li><a href="#incident">Incident: Facebook, 2010</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>Peanuts, and 6 p.m.</h2>
+      <p class="lede">Crumb caches almost everything now: recipe pages, profiles, the "Tonight's pick" banner everyone sees when they open the app. The database is calm and pages are fast. Two problems arrive in the same week.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#incidents</span><span class="when">Thursday, 17:48</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="user"><span class="av">U</span><div class="who">creator, via support <time>17:48</time></div><div class="say"><p>I updated my satay recipe to say it contains peanuts. Ten minutes later it still doesn't say that. People with allergies cook from this.</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>17:51</time></div><div class="say"><p>The edit is in the database. The cached page has a 15-minute TTL, and the edit path never deleted it. Purging it by hand now. That one is a correctness bug, not a speed one.</p></div></div>
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>18:00</time></div><div class="say">CRITICAL db-primary CPU 100%. Queries waiting: 3,112</div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>18:01</time></div><div class="say"><p>"Tonight's pick" expired at exactly 18:00, when 20,000 people opened the app for dinner. Every request missed the cache at once and ran the same 1.5-second query. The database is computing the same answer three thousand times.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>18:02</time></div><div class="say"><p>so the cache made it worse?</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>18:02</time></div><div class="say"><p>The cache made it fast for 15 minutes, and then made everyone arrive at the database at the same moment.</p></div></div>
+        </div>
+      </div>
+      <p>Those are the two classic caching failures: serving data that's no longer true, and a thundering herd when a popular entry disappears. Both come from the same place: the cache and the database are two copies of the truth, and keeping two copies in step is a distributed systems problem in miniature.</p>
+    </section>
+
+    <section id="layers">
+      <h2>Where caches live</h2>
+      <p>"Add a cache" can mean any of half a dozen places along a request's path. Each one is faster than the next one in, and each has its own way of going stale.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 200" role="img" aria-labelledby="cl">
+          <title id="cl">Caches along a request path: browser, CDN edge, in-process memory in the app server, a shared cache like Redis, and the database's own buffer pool.</title>
+          <defs><marker id="cla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <g>
+            <rect x="10" y="40" width="120" height="70" rx="10" class="n-amber"/><text x="70" y="70" class="t-b mid">browser</text><text x="70" y="88" class="t-s mid">HTTP cache</text>
+            <rect x="160" y="40" width="120" height="70" rx="10" class="n-violet"/><text x="220" y="70" class="t-b mid">CDN edge</text><text x="220" y="88" class="t-s mid">near the user</text>
+            <rect x="310" y="40" width="130" height="70" rx="10" class="n-teal"/><text x="375" y="70" class="t-b mid">app memory</text><text x="375" y="88" class="t-s mid">per process</text>
+            <rect x="470" y="40" width="130" height="70" rx="10" class="n-teal"/><text x="535" y="70" class="t-b mid">Redis</text><text x="535" y="88" class="t-s mid">shared</text>
+            <rect x="630" y="40" width="120" height="70" rx="10" class="n"/><text x="690" y="70" class="t-b mid">database</text><text x="690" y="88" class="t-s mid">buffer pool</text>
+          </g>
+          <path d="M130 75 H 156 M280 75 H 306 M440 75 H 466 M600 75 H 626" class="l" marker-end="url(#cla)"/>
+          <text x="70" y="140" class="t-s mid">0 ms</text><text x="220" y="140" class="t-s mid">~10–30 ms</text><text x="375" y="140" class="t-s mid">~0.001 ms</text><text x="535" y="140" class="t-s mid">~0.5 ms</text><text x="690" y="140" class="t-s mid">1–100 ms</text>
+          <text x="70" y="160" class="t-s mid">only this user</text><text x="220" y="160" class="t-s mid">everyone nearby</text><text x="375" y="160" class="t-s mid">one server</text><text x="535" y="160" class="t-s mid">all servers</text><text x="690" y="160" class="t-s mid">automatic</text>
+          <text x="380" y="190" class="t-m mid">the further left, the faster, and the harder to invalidate</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> In-process memory is the fastest cache of all, but every server holds its own copy, so a change has to reach all of them. The browser cache is fastest for the user and impossible for you to purge. That trade, speed against control, runs through this whole lesson.</figcaption>
+      </figure>
+    </section>
+
+    <section id="hitrate">
+      <h2>The hit-rate maths</h2>
+      <p>A cache's value is almost entirely its <strong>hit rate</strong>: the fraction of reads answered without going to the source. Two formulas are worth knowing by heart.</p>
+      <div class="math">average latency  = h × cache_time + (1 − h) × source_time
+load on source   = (1 − h) × request_rate</div>
+      <p>The second one is the surprising one. Going from 90% to 99% hits sounds like a small improvement. It cuts the load on the database from 10% of traffic to 1%: ten times less. Going from 99% to 99.9% is another ten times. This is why a cache that suddenly drops a few points of hit rate, as Crumb's did when cache-4 joined in <a href="1-consistent-hashing.html">lesson 8</a>, can overwhelm a database that was never sized for the misses.</p>
+      <div class="callout" data-kind="warn">
+        <span class="callout-title">Your database is now sized for the cache's hit rate</span>
+        <p>Once a cache absorbs 95% of reads, the database is quietly provisioned for 5%. A cold cache (after a restart, a flush or a deploy) instantly sends it 20 times its normal load. Plan for cold starts: warm caches gradually, and rate-limit misses so a cold cache can't flatten the database.</p>
+      </div>
+    </section>
+
+    <section id="patterns">
+      <h2>Read and write patterns</h2>
+      <div class="grid-2 wide">
+        <div class="panel" data-tone="teal">
+          <span class="tag">cache-aside (lazy loading)</span>
+          <p>The app checks the cache; on a miss it reads the database and puts the result in the cache. Writes go to the database, and the app deletes the cache entry.</p>
+          <p><small><b>Pros:</b> only caches what's actually read; cache failure just means slower. <b>Cons:</b> first read is always a miss; invalidation is the app's job. The default for most systems, including Crumb.</small></p>
+        </div>
+        <div class="panel" data-tone="violet">
+          <span class="tag">read-through</span>
+          <p>Same idea, but the cache library or service loads from the database itself on a miss. The app only ever talks to the cache.</p>
+          <p><small><b>Pros:</b> simpler app code, one place for loading logic. <b>Cons:</b> the cache layer needs to know about your data source.</small></p>
+        </div>
+        <div class="panel" data-tone="green">
+          <span class="tag">write-through</span>
+          <p>Every write goes to the cache and the database together, so the cache is always current for keys that were written.</p>
+          <p><small><b>Pros:</b> reads after writes are fresh. <b>Cons:</b> every write pays twice; fills the cache with data nobody may read.</small></p>
+        </div>
+        <div class="panel" data-tone="amber">
+          <span class="tag">write-behind (write-back)</span>
+          <p>Writes go to the cache only, and are flushed to the database later in batches.</p>
+          <p><small><b>Pros:</b> very fast writes, great for counters. <b>Cons:</b> if the cache dies before flushing, those writes are lost. Crumb uses it for like counts only, never for anything that matters if lost.</small></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="invalidation">
+      <h2>Invalidation: the hard part</h2>
+      <p>Phil Karlton's line, "there are only two hard things in computer science: cache invalidation and naming things", is famous because it's true. There are three basic tools:</p>
+      <ul>
+        <li><strong>TTL (time to live):</strong> every entry expires after a set time. Simple, and it bounds how stale anything can get, but only to the TTL. Crumb's peanut warning was stale for exactly as long as the TTL allowed.</li>
+        <li><strong>Explicit invalidation:</strong> when data changes, delete (or update) the cache entry. Precise, but you must find every write path, including admin tools, scripts and migrations.</li>
+        <li><strong>Versioned keys:</strong> put a version in the key (<code>recipe:41:v7</code>). A change bumps the version, and old entries are never read again; they just age out. Very robust for content.</li>
+      </ul>
+      <p>Even explicit deletion has a subtle race. With cache-aside, a reader can fetch old data from the database, get delayed, and write it to the cache <em>after</em> a writer has updated the database and deleted the key:</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 250" role="img" aria-labelledby="race">
+          <title id="race">Race: reader misses and reads old value from the database; writer updates database and deletes cache key; reader then writes the old value into the cache, where it stays until TTL.</title>
+          <defs><marker id="ra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker>
+          <marker id="rar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head-red"/></marker></defs>
+          <text x="100" y="24" class="t-b mid">Reader</text><text x="300" y="24" class="t-b mid">Cache</text><text x="500" y="24" class="t-b mid">Database</text><text x="680" y="24" class="t-b mid">Writer</text>
+          <path d="M100 34 V 240 M300 34 V 240 M500 34 V 240 M680 34 V 240" class="l-faint dash"/>
+          <path d="M100 52 H 296" class="l" marker-end="url(#ra)"/><text x="200" y="46" class="t-s mid">get → miss</text>
+          <path d="M100 80 H 496" class="l" marker-end="url(#ra)"/><text x="300" y="74" class="t-s mid">read recipe → "no allergens" (old)</text>
+          <text x="100" y="112" class="t-amber mid">(reader pauses)</text>
+          <path d="M680 120 H 504" class="l" marker-end="url(#ra)"/><text x="592" y="114" class="t-s mid">update: "contains peanuts"</text>
+          <path d="M680 150 H 304" class="l" marker-end="url(#ra)"/><text x="490" y="144" class="t-s mid">delete cache key</text>
+          <path d="M100 190 H 296" class="l-red" marker-end="url(#rar)"/><text x="200" y="184" class="t-red mid">set → old value</text>
+          <text x="300" y="226" class="t-red mid">cache now holds stale data until the TTL expires</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> Rare, but real at scale. Fixes: short TTLs as a backstop, deleting the key again a moment after the write (a delayed double delete), or <em>leases</em>: the cache hands the missing reader a token, and a delete invalidates the token, so the late write is rejected. Facebook's memcache paper describes leases for exactly this.</figcaption>
+      </figure>
+      <p>For data where staleness can hurt someone (allergens, prices, permissions), the rule Crumb adopted is simple: invalidate on every write path, keep a short TTL as a safety net, and test the invalidation, not just the caching.</p>
+    </section>
+
+    <section id="eviction">
+      <h2>Eviction: what to forget when full</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Policy</th><th>Evicts</th><th>Good for</th><th>Weak spot</th></tr></thead>
+          <tbody>
+            <tr><td><b>LRU</b></td><td>Least recently used</td><td>Most workloads; recent items tend to be read again</td><td>One big scan (a report, a crawler) flushes everything useful</td></tr>
+            <tr><td><b>LFU</b></td><td>Least frequently used</td><td>Stable popularity (classic recipes)</td><td>Yesterday's viral item lingers; new items struggle to stay</td></tr>
+            <tr><td><b>TTL-only</b></td><td>Whatever expires</td><td>Data with natural freshness limits</td><td>Memory can still fill before things expire</td></tr>
+            <tr><td><b>Random</b></td><td>Anything</td><td>Surprisingly decent and very cheap</td><td>No intelligence at all</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Redis offers several of these (<code>allkeys-lru</code>, <code>allkeys-lfu</code>, <code>volatile-ttl</code> and more), and its LRU is approximate: it samples a few keys and evicts the oldest among them, which is nearly as good and far cheaper. Modern caches like Caffeine use W-TinyLFU, which combines recency and frequency and resists scans.</p>
+    </section>
+
+    <section id="stampede">
+      <h2>Stampedes: when a popular entry disappears</h2>
+      <p>A <strong>cache stampede</strong> (also called dog-piling or thundering herd) happens when a hot key expires and many requests miss at the same moment. Each one goes to the database to rebuild the same value. The more expensive the rebuild, the longer the window, and the more requests pile in. Four defences:</p>
+      <dl class="defs">
+        <dt>Request coalescing (a lock)</dt><dd>The first miss takes a short lock and rebuilds; everyone else waits for that result. One database query, but users wait for the rebuild.</dd>
+        <dt>Stale-while-revalidate</dt><dd>Keep serving the expired value while one request refreshes it in the background. No waiting, briefly stale.</dd>
+        <dt>Early refresh</dt><dd>Refresh shortly <em>before</em> expiry. The probabilistic version (sometimes called XFetch) has each request refresh early with a probability that rises as expiry approaches, so exactly one usually does.</dd>
+        <dt>TTL jitter</dt><dd>When many keys were cached at the same moment (after a deploy or a cache restart), add randomness to their TTLs so they don't all expire together.</dd>
+      </dl>
+    </section>
+
+    <section id="stsim">
+      <h2>Simulator: 6 p.m.</h2>
+      <div class="sim" id="stsim-box">
+        <div class="sim-head">
+          <h3>Expiry at the worst moment</h3>
+          <p>The database can run 300 queries per second and already handles 150 from other pages. The chart shows its load over one minute; the dashed line is capacity.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> 2,000 requests per second for one key, and the rebuild takes 1.5 seconds. With a plain TTL, how many database queries does one expiry cause?</p>
+        <div class="sim-stage"><svg id="st-chart" viewBox="0 0 720 230" role="img" aria-label="Database load over 60 seconds, with the capacity line."></svg></div>
+        <div class="sim-controls">
+          <div class="range"><label for="st-scn">Scenario</label>
+            <select id="st-scn"><option value="hot">One hot key ("Tonight's pick")</option><option value="many">1,000 keys cached at the same deploy</option></select></div>
+          <div class="seg" id="st-strat" role="group" aria-label="Strategy">
+            <button type="button" data-value="plain" aria-pressed="true">Plain TTL</button>
+            <button type="button" data-value="lock" aria-pressed="false">Lock</button>
+            <button type="button" data-value="swr" aria-pressed="false">Stale-while-revalidate</button>
+            <button type="button" data-value="early" aria-pressed="false">Early refresh</button>
+          </div>
+          <label class="check"><input type="checkbox" id="st-jitter"> Add ±20% TTL jitter</label>
+        </div>
+        <div class="sim-readout">
+          <div><span>Database queries from the expiry</span><b id="st-q">–</b></div>
+          <div><span>Peak database load</span><b id="st-peak">–</b></div>
+          <div><span>Longest user wait</span><b id="st-wait">–</b></div>
+          <div><span>Stale responses</span><b id="st-stale">–</b></div>
+        </div>
+        <div class="challenge" id="st-ch1"><span class="challenge-mark"></span><div><b>Challenge 1: the hot key.</b> Keep the database under capacity with no user waiting more than 200 ms.</div></div>
+        <div class="challenge" id="st-ch2"><span class="challenge-mark"></span><div><b>Challenge 2: the deploy.</b> With 1,000 keys cached at the same moment, keep peak database load under 100%.</div></div>
+      </div>
+      <p>Notice there's no single best answer. The lock never serves stale data but makes people wait; stale-while-revalidate never makes anyone wait but serves old data briefly; early refresh avoids both but only works for keys that are read continuously. And with many keys cached at the same moment, a lock or stale-while-revalidate still sends a burst of refreshes all at once. Jitter fixes that, and probabilistic early refresh spreads the work out on its own.</p>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">ENGINEERING NOTE</span>
+          <h3>Facebook: the cache that kept deleting itself</h3>
+          <span class="incident-date">23 Sep 2010</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Duration</dt><dd>About 2.5 hours</dd></div>
+          <div><dt>Trigger</dt><dd>A bad config value</dd></div>
+          <div><dt>Mechanism</dt><dd>Feedback loop</dd></div>
+          <div><dt>Fix</dt><dd>Turn the site off</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>Facebook had an automated system that checked configuration values in its caches. If a cached value looked invalid, clients would delete it and fetch the correct value from the persistent store, a database cluster.</p>
+          <ol class="timeline">
+            <li><time>day</time>Someone changed a configuration value in the persistent store itself, and the new value was interpreted as invalid.</li>
+            <li><time>minutes</time>Every client saw the "invalid" value, deleted its cache entry, and queried the database cluster to fix it. Hundreds of thousands of queries a second hit the cluster.</li>
+            <li><time>worse</time>Overloaded, the database returned errors. Clients treated those errors as invalid values too, deleted the cache key again, and retried. The loop fed itself; fixing the original value didn't stop it.</li>
+            <li><time>~2.5 h</time>To break the cycle, Facebook stopped all traffic to the database cluster, which meant turning off the site, then let people back gradually.</li>
+          </ol>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> a cache in front of a database turns cache misses into database load, and any logic that deletes cache entries in response to errors can create a loop that the database can't escape. Never let a failed read cause more reads. Treat source errors as "keep serving what you have", not "throw it away and try again".</p>
+        <p class="incident-src">Source: Robert Johnson, "More Details on Today's Outage", Facebook Engineering, 23 Sep 2010.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="90" data-unit="% hit rate">
+        <h3>What hit rate does the database need?</h3>
+        <p>Crumb serves 20,000 recipe reads per second at dinner. The database can safely handle 2,000 reads per second. What's the minimum cache hit rate that keeps the database safe?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">misses allowed:  2,000 / 20,000  = 10% of reads
+hit rate needed: 1 − 0.10         = 90%</div>
+            <p>At least 90%. In practice you want comfortably more, maybe 97%, because the hit rate dips whenever entries expire together, a cache node restarts, or a new feature reads something uncached. The gap between "needed" and "normal" is your safety margin for a cold cache.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Negative caching <small>caching "not found"</small></summary>
+        <div class="deep-body">
+          <p>If people (or bots) keep asking for recipes that don't exist, every request misses the cache and hits the database. Cache the absence too, with a short TTL: <code>recipe:999999 → NOT_FOUND</code> for 60 seconds. Without it, a crawler requesting random IDs can bypass your cache entirely.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Two-level caching <small>local + shared</small></summary>
+        <div class="deep-body">
+          <p>Crumb keeps the very hottest keys in each app server's memory for a few seconds, in front of Redis. That absorbs viral spikes without a network hop and protects the Redis node that owns a hot key (see hot keys in <a href="1-consistent-hashing.html#hot">lesson 8</a>). The cost: each server's copy can be a few seconds staler, so this layer only holds data where seconds don't matter.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Change data capture for invalidation <small>CDC</small></summary>
+        <div class="deep-body">
+          <p>Instead of trusting every code path to delete cache keys, stream the database's change log (with tools like Debezium reading Postgres's WAL) into a service that invalidates or updates the cache. Every committed change produces an invalidation, including ones made by scripts and admin tools. It turns "remember to invalidate" into infrastructure.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>When not to cache <small>restraint</small></summary>
+        <div class="deep-body">
+          <p>Caches add a second copy of the truth, a new failure mode and a new thing to operate. Skip them when the source is already fast enough, when data changes faster than it's read, when every read must be current (balances, seat counts at checkout), or when a missing index would fix the real problem. The fastest cache is often a better query.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: cache-aside done carefully</h2>
+<pre class="code" data-lang="python">import json, random
+
+TTL = 15 * 60
+
+def get_recipe(recipe_id):
+    key = f"recipe:{recipe_id}"
+    cached = redis.get(key)
+    if cached is not None:
+        return None if cached == b"NOT_FOUND" else json.loads(cached)
+
+    # Coalesce: only one request per key rebuilds; the others briefly wait and re-check.
+    with single_flight(key):
+        cached = redis.get(key)
+        if cached is not None:
+            return None if cached == b"NOT_FOUND" else json.loads(cached)
+        recipe = db.fetch_recipe(recipe_id)
+        ttl = int(TTL * random.uniform(0.8, 1.2))          # jitter
+        redis.set(key, json.dumps(recipe) if recipe else "NOT_FOUND", ex=ttl if recipe else 60)
+        return recipe
+
+def update_recipe(recipe_id, changes):
+    with db.transaction():
+        db.update_recipe(recipe_id, changes)
+    # Delete AFTER the commit, so no reader can re-cache the old row from an open transaction.
+    redis.delete(f"recipe:{recipe_id}")
+    schedule(lambda: redis.delete(f"recipe:{recipe_id}"), delay_seconds=2)   # closes the race in Figure 2</pre>
+      <p>Each line answers one of this lesson's failure modes: the jittered TTL for deploy stampedes, <code>single_flight</code> for hot-key stampedes, the <code>NOT_FOUND</code> marker for negative caching, the post-commit delete for the peanut bug, and the delayed second delete for the race.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Cache-aside in Redis with a TTL as a safety net, and explicit invalidation after the database commit."</li><li>"The home banner is a hot key, so I'd use request coalescing or stale-while-revalidate to avoid a stampede."</li><li>"The database must survive a cold cache, so misses are rate-limited during warm-up."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>"Put a cache in front of it" with no word on invalidation.</li><li>Caching balances or inventory at checkout.</li><li>Assuming the cache is always warm.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">A cache's hit rate goes from 95% to 99%. What happens to the load on the database?</p>
+          <div class="q-options">
+            <button data-why="Load on the source is the miss rate, not the hit rate.">It drops by about 4%.</button>
+            <button data-why="Misses go from 5% to 1% of traffic: a fifth of what they were.">It drops to about a fifth.</button>
+            <button data-why="Hit rate changes directly change the miss rate, which is the database load.">It doesn't change.</button>
+            <button data-why="That would need a 99.9% hit rate or more.">It drops to almost nothing.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">Crumb wants like counts to be very fast to write and can tolerate losing a few seconds of them in a crash. Which pattern fits?</p>
+          <div class="q-options">
+            <button data-why="Cache-aside is about reads; writes still go to the database each time.">Cache-aside.</button>
+            <button data-why="Write-through writes to the database on every like, so writes aren't faster.">Write-through.</button>
+            <button data-why="Read-through only changes how misses are loaded.">Read-through.</button>
+            <button data-why="Write-behind batches writes from the cache to the database later. Fast, with a small loss window, which is acceptable for likes.">Write-behind.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">The home banner expires and 2,000 requests per second all miss. Which approach avoids the database spike AND avoids making anyone wait?</p>
+          <div class="q-options">
+            <button data-why="Serve the old value while a single request refreshes it in the background: one query, no waiting, briefly stale.">Stale-while-revalidate.</button>
+            <button data-why="A lock protects the database but makes everyone wait for the rebuild.">A lock so only one request rebuilds it.</button>
+            <button data-why="A shorter TTL means more frequent expiries and more stampedes.">A shorter TTL.</button>
+            <button data-why="Jitter helps when many keys expire together, not one hot key.">TTL jitter.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">With cache-aside, a writer updates the database and deletes the cache key, yet the cache ends up holding the old value. How?</p>
+          <div class="q-options">
+            <button data-why="Redis deletes are reliable; the problem is ordering.">Redis ignored the delete.</button>
+            <button data-why="TTL expiry would remove stale data, not add it.">The TTL was too long.</button>
+            <button data-why="A reader fetched the old row before the update, then wrote it to the cache after the delete. Fixes: leases, a delayed second delete, short TTLs.">A slow reader read the old row before the update and wrote it into the cache after the delete.</button>
+            <button data-why="The database committed correctly; the stale copy is in the cache.">The database rolled back the update.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">In Facebook's 2010 outage, what turned a bad config value into a 2.5-hour outage?</p>
+          <div class="q-options">
+            <button data-why="Fixing the value didn't stop it; the loop was self-sustaining.">The config value took 2.5 hours to correct.</button>
+            <button data-why="Clients deleted cache entries and hit the database whenever they saw an error, so database overload produced more deletes and more queries.">Clients reacted to errors by deleting cache entries and querying the database again, creating a feedback loop.</button>
+            <button data-why="Nothing was wrong with the cache servers themselves.">The cache servers ran out of memory.</button>
+            <button data-why="It wasn't a network failure.">A network partition between data centres.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Fast, and still true</h2>
+        <ul>
+          <li>Every recipe write path, including the admin tool, deletes the cache key after commit, with a second delete two seconds later. Allergen and ingredient fields use a 60-second TTL as a backstop.</li>
+          <li>"Tonight's pick" uses stale-while-revalidate. 18:00 is now a non-event.</li>
+          <li>All TTLs get ±20% jitter, and a cold-cache rate limiter protects the database after cache restarts.</li>
+          <li>A test suite edits recipes and asserts the new version is served within two seconds.</li>
+        </ul>
+        <p class="next-hook">With reads well cached, the database's remaining load is writes: bookings, comments, likes being flushed. And at 6:30 p.m., a creator posts a comment, refreshes, and it's gone. It comes back a few seconds later.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../real-systems/1-video-recommendation.html"><span>Previous lesson</span><b>Recommendation system</b></a>
+        <a class="next" href="3-replication-and-sharding.html"><span>Next lesson</span><b>Replication and sharding</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge, seg } = window.Course;
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = $('#st-chart');
+  const mk = (tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  const CAP = 300, BASE = 150, END = 60, EXP = 20, DT = 0.1;
+  let strat = 'plain';
+
+  // Returns extra DB queries per tick plus the stats for the chosen scenario.
+  function model(scn, strat, jitter) {
+    const extra = new Array(Math.round(END / DT)).fill(0);
+    const add = (t0, dur, total) => { const n = Math.max(1, Math.round(dur / DT)); for (let i = 0; i < n; i++) { const k = Math.round((t0 + i * DT) / DT); if (k < extra.length) extra[k] += total / n / DT; } };
+    let queries, wait, stale;
+    if (scn === 'hot') {
+      const R = 2000, T = 1.5;
+      if (strat === 'plain') { queries = R * T; add(EXP, T, queries); wait = queries / (CAP - BASE); stale = 0; }
+      else if (strat === 'lock') { queries = 1; add(EXP, T, 1); wait = T; stale = 0; }
+      else if (strat === 'swr') { queries = 1; add(EXP, T, 1); wait = 0; stale = R * T; }
+      else { queries = 1; add(EXP - 3, T, 1); wait = 0; stale = 0; }
+    } else {
+      const K = 1000, Rk = 20, T = 0.2, window = jitter ? 40 : T;
+      if (strat === 'plain') { queries = K * Rk * T; add(EXP, window, queries); wait = jitter ? 0.25 : queries / (CAP - BASE); stale = 0; }
+      else if (strat === 'lock') { queries = K; add(EXP, window, K); wait = jitter ? T : K / (CAP - BASE); stale = 0; }
+      else if (strat === 'swr') { queries = K; add(EXP, window, K); wait = 0; stale = Math.round(K * Rk * T); }
+      else { queries = K; add(EXP - 5, jitter ? 40 : 10, K); wait = 0; stale = 0; }
+    }
+    // Overload: if offered > capacity, the backlog drains at (CAP - BASE)
+    const series = []; let backlog = 0, peak = 0;
+    for (let i = 0; i < extra.length; i++) {
+      const offered = BASE + extra[i] + backlog / DT;
+      const served = Math.min(CAP, offered);
+      backlog = Math.max(0, (offered - served) * DT);
+      peak = Math.max(peak, BASE + extra[i]);
+      series.push(Math.min(offered, CAP * 8));
+    }
+    return { series, queries, wait, stale, peak };
+  }
+
+  function render() {
+    const scn = $('#st-scn').value, jitter = $('#st-jitter').checked;
+    const r = model(scn, strat, jitter);
+    svg.innerHTML = '';
+    const YMAX = 1500, X0 = 50, X1 = 706, Y0 = 200, Y1 = 14;
+    const x = t => X0 + t / END * (X1 - X0), y = v => Y0 - Math.min(v, YMAX) / YMAX * (Y0 - Y1);
+    [0, 300, 750, 1500].forEach(v => { mk('line', { x1: X0, x2: X1, y1: y(v), y2: y(v), class: 'grid-l' }); mk('text', { x: X0 - 6, y: y(v) + 4, class: 't-s end' }, v); });
+    for (let s = 0; s <= END; s += 10) mk('text', { x: x(s), y: 222, class: 't-s mid' }, s + 's');
+    mk('line', { x1: x(EXP), x2: x(EXP), y1: Y1, y2: Y0, class: 'exp' });
+    mk('text', { x: x(EXP) + 4, y: Y1 + 12, class: 't-s' }, scn === 'hot' ? 'key expires' : 'keys expire');
+    const pts = r.series.map((v, i) => `${x(i * DT).toFixed(1)} ${y(v).toFixed(1)}`);
+    mk('path', { d: `M${x(0)} ${Y0} L${pts.join(' L')} L${x(END)} ${Y0} Z`, class: 'area' });
+    mk('path', { d: 'M' + pts.join(' L'), class: 'load' });
+    mk('line', { x1: X0, x2: X1, y1: y(CAP), y2: y(CAP), class: 'cap' });
+    mk('text', { x: X1, y: y(CAP) - 6, class: 't-red end' }, 'capacity 300 q/s');
+    const pk = Math.round(r.peak / CAP * 100);
+    $('#st-q').textContent = Math.round(r.queries).toLocaleString();
+    const p = $('#st-peak'); p.textContent = pk + '%'; p.className = pk <= 100 ? 'good' : 'bad';
+    const w = $('#st-wait'); w.textContent = r.wait < 1 ? Math.round(r.wait * 1000) + ' ms' : r.wait.toFixed(1) + ' s'; w.className = r.wait <= 0.2 ? 'good' : 'bad';
+    $('#st-stale').textContent = Math.round(r.stale).toLocaleString();
+    if (scn === 'hot' && pk <= 100 && r.wait <= 0.2) challenge($('#st-ch1'), true);
+    if (scn === 'many' && pk <= 100) challenge($('#st-ch2'), true);
+  }
+  seg($('#st-strat'), v => { strat = v; render(); });
+  $('#st-scn').addEventListener('change', render);
+  $('#st-jitter').addEventListener('change', render);
+  render();
+})();
+</script>
+</body>
+</html>

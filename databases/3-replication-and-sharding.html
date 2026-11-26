@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Replication and Sharding | System Design Notes</title>
+<meta name="description" content="Replication lag and the anomalies it causes, read-your-writes, choosing a shard key, hot shards, resharding with logical shards, cross-shard queries, and globally unique IDs. With a shard-key simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .shards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .shard { background: var(--surface); border: 1.5px solid var(--rule-strong); border-radius: var(--r); padding: 10px 12px; }
+  .shard h4 { margin: 0 0 8px; font-size: .9rem; }
+  .bars { display: grid; gap: 6px; font: .74rem var(--mono); color: var(--muted); }
+  .bar-t { height: 12px; background: var(--sunk); border-radius: 3px; overflow: hidden; margin-top: 2px; }
+  .bar-f { height: 100%; transition: width .35s ease; }
+  .bar-f.data { background: var(--teal); } .bar-f.write { background: var(--amber); }
+  .shard.touched { border-color: var(--violet); box-shadow: 0 0 0 3px var(--violet-soft); }
+  @media (max-width: 560px) { .shards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body data-page="replication-sharding">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Databases</a> / Lesson 11</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">11</div>
+  <div>
+    <p class="lesson-kicker">Databases, lesson 11 of 18</p>
+    <h1>Replication and sharding</h1>
+    <p class="lesson-dek">Replicas multiply your reads; shards multiply your writes. Both work by keeping copies or pieces of data on different machines, and both break assumptions your application didn't know it was making.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Builds on <a href="2-caching.html">caching</a> and <a href="1-consistent-hashing.html">consistent hashing</a></li>
+      <li>You'll leave able to choose a shard key and fix replication-lag bugs</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">The vanishing comment</a></li>
+        <li><a href="#lag">Replication lag</a></li>
+        <li><a href="#anomalies">Three lag anomalies</a></li>
+        <li><a href="#when-shard">When replicas aren't enough</a></li>
+        <li><a href="#shardkey">Choosing a shard key</a></li>
+        <li><a href="#shsim">Simulator: pick a shard key</a></li>
+        <li><a href="#resharding">Resharding without pain</a></li>
+        <li><a href="#cross">Cross-shard queries</a></li>
+        <li><a href="#ids">IDs that don't collide</a></li>
+        <li><a href="#incident">Field report: Notion</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>The vanishing comment</h2>
+      <p class="lede">To take load off the primary database, Crumb sends most reads to two replicas. It worked for months. Then dinner-time write volume grew, and the replicas started falling a few seconds behind.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#eng</span><span class="when">Friday, 18:34</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>18:34</time></div><div class="say"><p>I just commented on a recipe, refreshed, and my comment was gone. Refreshed again: back. Refreshed again: gone.</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>18:35</time></div><div class="say"><p>Your write went to the primary. Your reads are going to whichever replica the balancer picks. replica-1 is 4 seconds behind, replica-2 is 0.5. You're watching replication lag in real time.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>18:36</time></div><div class="say"><p>users are going to think we're deleting their comments</p></div></div>
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>18:40</time></div><div class="say">WARN db-primary write IOPS 78% of provisioned. Growth trend: limit reached in ~4 months</div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>18:41</time></div><div class="say"><p>Two problems, then. Replicas are making reads inconsistent, and they can't help with writes at all. One is a fix for this week. The other means splitting the database.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="lag">
+      <h2>Replication lag</h2>
+      <p>With asynchronous replication (<a href="../1-fundamentals/6-fault-tolerance.html#redundancy">lesson 6</a>), the primary commits a write and streams it to replicas afterwards. Normally the gap is milliseconds. Under heavy writes, a long-running query on a replica, or a network hiccup, it can grow to seconds or minutes. Nothing is broken, and nothing is lost. The replicas are simply behind, and every read from them sees the past.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 210" role="img" aria-labelledby="lg">
+          <title id="lg">Timeline: comment written to the primary at time zero. Replica 2 applies it after 0.5 seconds, replica 1 after 4 seconds. A read from replica 1 at 1 second doesn't see the comment.</title>
+          <defs><marker id="lga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <text x="20" y="44" class="t-b">primary</text><text x="20" y="104" class="t-b">replica-2</text><text x="20" y="164" class="t-b">replica-1</text>
+          <path d="M120 40 H 740 M120 100 H 740 M120 160 H 740" class="l-faint"/>
+          <circle cx="160" cy="40" r="7" class="f-teal"/><text x="160" y="24" class="t-teal mid">comment committed (t = 0)</text>
+          <path d="M160 46 L 220 94" class="l dash" marker-end="url(#lga)"/><circle cx="222" cy="100" r="6" class="f-green"/><text x="232" y="118" class="t-green">applied at 0.5 s</text>
+          <path d="M160 46 L 600 154" class="l dash" marker-end="url(#lga)"/><circle cx="602" cy="160" r="6" class="f-green"/><text x="612" y="178" class="t-green">applied at 4 s</text>
+          <rect x="268" y="148" width="104" height="26" rx="5" class="n-red"/><text x="320" y="166" class="t-red mid">read at 1 s</text>
+          <text x="320" y="196" class="t-red mid">"no comment here"</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> Same data, same moment, three different answers depending on which copy you ask. This is <a href="../1-fundamentals/7-cap-theorem.html">eventual consistency</a> showing up inside a single region.</figcaption>
+      </figure>
+    </section>
+
+    <section id="anomalies">
+      <h2>Three lag anomalies, and their fixes</h2>
+      <div class="grid-3 wide">
+        <div class="panel" data-tone="red">
+          <h4>Reading your own write</h4>
+          <p>You post, refresh, and it's gone. The worst one, because users assume data loss.</p>
+          <p><small><b>Fix:</b> read-your-writes. Route a user's reads to the primary for a few seconds after they write, or remember the position (LSN) of their last write and only read from a replica that has replayed past it.</small></p>
+        </div>
+        <div class="panel" data-tone="amber">
+          <h4>Time going backwards</h4>
+          <p>Refresh shows 41 comments, refresh again shows 38, because the second read hit a more-lagged replica.</p>
+          <p><small><b>Fix:</b> monotonic reads. Pin each user to one replica (hash of user ID), so they never move to an older copy.</small></p>
+        </div>
+        <div class="panel" data-tone="violet">
+          <h4>Answers before questions</h4>
+          <p>You see the chef's reply before the question it answers, because they came from different partitions with different lag.</p>
+          <p><small><b>Fix:</b> consistent prefix reads. Keep causally related writes in the same partition, or track dependencies.</small></p>
+        </div>
+      </div>
+      <p>None of these needs strong consistency everywhere. Each is a targeted guarantee for one user's experience, which is why they're cheap and widely used.</p>
+    </section>
+
+    <section id="when-shard">
+      <h2>When replicas aren't enough</h2>
+      <p>Replicas copy everything, so every replica must apply every write. Adding replicas adds read capacity and zero write capacity. When the primary runs out of write throughput (CPU, disk IOPS, WAL volume) or the dataset outgrows one machine's disk, the next step on the <a href="../1-fundamentals/2-scalability.html#database">scaling ladder</a> is to split the data itself.</p>
+      <p><strong>Sharding</strong> (horizontal partitioning) divides one table's rows across several independent databases. Each shard holds a subset, each has its own primary and replicas, and together they hold everything. Writes now scale with the number of shards.</p>
+      <p>The cost is real, and it's why sharding comes last: queries that span shards get slower and more complex, transactions across shards need special handling, schema changes run N times, and you now operate N databases. Exhaust the other rungs first: better queries, caching, a bigger machine, moving unrelated tables to their own database.</p>
+    </section>
+
+    <section id="shardkey">
+      <h2>Choosing a shard key</h2>
+      <p>Everything about a sharded system follows from one decision: which column decides where a row lives. A good shard key has three properties:</p>
+      <dl class="defs">
+        <dt>High cardinality</dt><dd>Many distinct values, so data can spread over many shards. "Country" has too few.</dd>
+        <dt>Even distribution</dt><dd>Both data and <em>traffic</em> spread evenly. A key where one value gets most writes creates a hot shard.</dd>
+        <dt>Matches your queries</dt><dd>The most common queries include the key, so they go to one shard. Queries without it must ask every shard (scatter-gather).</dd>
+      </dl>
+      <p>For Crumb's comments, the main query is "show this recipe's comments". That points at <code>recipe_id</code>. But a viral recipe gets thousands of comments an hour, all landing on one shard. Every key choice trades something; the simulator makes the trade visible.</p>
+    </section>
+
+    <section id="shsim">
+      <h2>Simulator: pick a shard key</h2>
+      <div class="sim" id="shsim-box">
+        <div class="sim-head">
+          <h3>40,000 comments, four shards</h3>
+          <p>Teal bars show stored comments per shard. Amber bars show today's writes. Shards with a violet outline are the ones the selected query must touch.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> sharding by <code>created_at</code> ranges spreads stored data perfectly evenly. What happens to today's writes?</p>
+        <div class="sim-stage"><div class="shards" id="shards"></div></div>
+        <div class="sim-controls">
+          <div class="range"><label for="sh-key">Shard key</label>
+            <select id="sh-key">
+              <option value="comment">hash(comment_id)</option>
+              <option value="time">range(created_at)</option>
+              <option value="user">hash(user_id)</option>
+              <option value="recipe">hash(recipe_id)</option>
+              <option value="recipe-split">hash(recipe_id), hot recipes split ×4</option>
+            </select></div>
+          <div class="range"><label for="sh-query">Query to run</label>
+            <select id="sh-query"><option value="recipe">Comments on one recipe</option><option value="user">One user's comment history</option></select></div>
+          <label class="check"><input type="checkbox" id="sh-viral"> A recipe goes viral today</label>
+        </div>
+        <div class="sim-readout">
+          <div><span>Storage skew (max / avg)</span><b id="sh-data">–</b></div>
+          <div><span>Write skew today</span><b id="sh-write">–</b></div>
+          <div><span>Shards touched by query</span><b id="sh-touch">–</b></div>
+        </div>
+        <div class="challenge" id="sh-ch1"><span class="challenge-mark"></span><div><b>Challenge 1: fast recipe pages.</b> Recipe comment pages touch one shard, with write skew under 1.5×, on a normal day.</div></div>
+        <div class="challenge" id="sh-ch2"><span class="challenge-mark"></span><div><b>Challenge 2: survive a viral day.</b> With a viral recipe, keep write skew under 1.5× while ordinary recipe pages still touch a single shard.</div></div>
+      </div>
+      <p>Two lessons hide in there. Range-sharding by time puts <em>every</em> new write on the newest shard, the classic hot-tail problem, even though stored data looks perfectly balanced. And no single key is best for both the recipe page and the user-history page; the usual answer is to shard by the main access pattern and serve the other one from a secondary copy (a per-user index, or a search system).</p>
+    </section>
+
+    <section id="resharding">
+      <h2>Resharding without pain</h2>
+      <p>Starting with four shards is fine. Discovering you need eight is normal. What hurts is a scheme where going from 4 to 8 means moving most rows (the <code>% N</code> problem from <a href="1-consistent-hashing.html#modulo">lesson 8</a>). The standard trick is <strong>logical shards</strong>: hash keys into a large fixed number of logical shards (say 1,024), and map logical shards to physical databases with a small lookup table.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 200" role="img" aria-labelledby="ls">
+          <title id="ls">Keys hash into 1,024 logical shards. A mapping table assigns ranges of logical shards to 4 physical databases. To grow to 8, half of each database's logical shards move; the hash function never changes.</title>
+          <defs><marker id="lsa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="70" width="120" height="50" rx="8" class="n-amber"/><text x="80" y="92" class="t-b mid">recipe_id</text><text x="80" y="108" class="t-s mid">hash % 1024</text>
+          <path d="M140 95 H 176" class="l" marker-end="url(#lsa)"/>
+          <g>
+            <rect x="180" y="30" width="200" height="130" rx="10" class="n-soft"/>
+            <text x="280" y="52" class="t-b mid">1,024 logical shards</text>
+            <text x="280" y="80" class="t-s mid">0–255   → db-1</text>
+            <text x="280" y="98" class="t-s mid">256–511 → db-2</text>
+            <text x="280" y="116" class="t-s mid">512–767 → db-3</text>
+            <text x="280" y="134" class="t-s mid">768–1023 → db-4</text>
+          </g>
+          <path d="M380 95 H 416" class="l" marker-end="url(#lsa)"/>
+          <rect x="420" y="30" width="70" height="28" rx="6" class="n-teal"/><text x="455" y="49" class="t-s mid">db-1</text>
+          <rect x="420" y="64" width="70" height="28" rx="6" class="n-teal"/><text x="455" y="83" class="t-s mid">db-2</text>
+          <rect x="420" y="98" width="70" height="28" rx="6" class="n-teal"/><text x="455" y="117" class="t-s mid">db-3</text>
+          <rect x="420" y="132" width="70" height="28" rx="6" class="n-teal"/><text x="455" y="151" class="t-s mid">db-4</text>
+          <text x="520" y="70" class="t-m">to grow to 8 databases:</text>
+          <text x="520" y="90" class="t-m">move 128 logical shards</text>
+          <text x="520" y="110" class="t-m">from each database,</text>
+          <text x="520" y="130" class="t-m">update the map. The hash</text>
+          <text x="520" y="150" class="t-m">function never changes.</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> Logical shards are the same "level of indirection" idea as virtual nodes and Redis hash slots. Moving a logical shard is a well-understood operation: copy it, catch up from the change log, briefly pause writes to it, flip the map entry.</figcaption>
+      </figure>
+    </section>
+
+    <section id="cross">
+      <h2>Cross-shard queries and transactions</h2>
+      <ul>
+        <li><strong>Scatter-gather:</strong> ask every shard, merge the results. Fine for rare queries; dangerous for common ones, because the slowest shard sets the latency (the <a href="../1-fundamentals/5-latency-throughput.html#fanout">fan-out maths</a> again).</li>
+        <li><strong>Secondary copies:</strong> keep a second, differently keyed copy for the other access pattern, updated asynchronously from the primary data. "A user's comment history" becomes a per-user list sharded by <code>user_id</code>.</li>
+        <li><strong>Avoid cross-shard transactions</strong> by choosing keys that keep things that change together on one shard. When you can't, use a saga: a sequence of local transactions with compensating actions if a later step fails (coming up in <a href="../messaging/1-queues-and-streams.html">queues and streams</a>). Two-phase commit exists, but it blocks if the coordinator fails at the wrong moment, and few teams enjoy operating it.</li>
+      </ul>
+    </section>
+
+    <section id="ids">
+      <h2>IDs that don't collide</h2>
+      <p>On one database, <code>SERIAL</code> hands out 1, 2, 3. Across shards, every shard would hand out its own 1, 2, 3. You need IDs that are globally unique, ideally roughly sortable by time (so "newest first" stays cheap), and generated without a central bottleneck.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 130" role="img" aria-labelledby="sf">
+          <title id="sf">A 64-bit Snowflake-style ID: 1 sign bit, 41 bits of milliseconds since an epoch, 10 bits of machine ID, 12 bits of sequence number.</title>
+          <rect x="20" y="30" width="24" height="44" class="n-soft"/><text x="32" y="58" class="t-s mid">0</text>
+          <rect x="44" y="30" width="410" height="44" class="n-teal"/><text x="249" y="52" class="t-b mid">41 bits: milliseconds since epoch</text><text x="249" y="67" class="t-s mid">~69 years of range</text>
+          <rect x="454" y="30" width="120" height="44" class="n-amber"/><text x="514" y="52" class="t-b mid">10 bits</text><text x="514" y="67" class="t-s mid">machine (1,024)</text>
+          <rect x="574" y="30" width="166" height="44" class="n-violet"/><text x="657" y="52" class="t-b mid">12 bits</text><text x="657" y="67" class="t-s mid">sequence (4,096/ms)</text>
+          <text x="380" y="104" class="t-m mid">sorts by time, unique without coordination, fits in a BIGINT</text>
+        </svg>
+        <figcaption><b>Figure 3.</b> Twitter's Snowflake popularised this layout in 2010. Alternatives: UUIDv7 (128 bits, time-ordered, no machine IDs to assign), or ranges of IDs leased from a central allocator in blocks of thousands.</figcaption>
+      </figure>
+    </section>
+
+    <section id="incident">
+      <h2>From the field</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">ENGINEERING CASE STUDY</span>
+          <h3>Notion: sharding Postgres before it fell over</h3>
+          <span class="incident-date">2020–2021</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Shard key</dt><dd>Workspace ID</dd></div>
+          <div><dt>Logical shards</dt><dd>480</dd></div>
+          <div><dt>Physical databases</dt><dd>32</dd></div>
+          <div><dt>Cutover</dt><dd>Brief maintenance window</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>By 2020, Notion ran on a single, very large PostgreSQL database, and it was showing strain: CPU spikes, and vacuum (Postgres's background cleanup) falling dangerously behind. The team decided to shard before an emergency forced them to.</p>
+          <ul>
+            <li><strong>Shard key:</strong> the workspace ID. Almost every query is scoped to one workspace, so almost every query hits one shard, and data that changes together stays together.</li>
+            <li><strong>Logical shards:</strong> 480 logical shards spread over 32 physical databases, 15 per database. 480 divides evenly in many ways, which leaves room to re-map onto more machines later.</li>
+            <li><strong>Migration:</strong> new writes were copied to the new shards while historical data was backfilled, the two were compared for correctness, and the switch happened in a short scheduled maintenance window.</li>
+          </ul>
+          <p>Later, as Notion kept growing, it described moving those same logical shards onto many more physical databases, exactly the operation logical shards are designed to make routine.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> pick the shard key from your dominant query scope (for Notion, the workspace; for Crumb's comments, the recipe), use logical shards from day one, and migrate with double writes, backfill and verification rather than one big bang.</p>
+        <p class="incident-src">Source: Notion engineering blog, "Herding elephants: Lessons learned from sharding Postgres at Notion", October 2021.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="10" data-unit="shards">
+        <h3>How many shards?</h3>
+        <p>Crumb projects 30,000 comment and like writes per second at peak next year. One database primary handles about 5,000 writes per second, and Moazzam wants each to run at no more than 60% of that. How many shards?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">safe writes per shard:  5,000 × 0.6  = 3,000/s
+shards needed:          30,000 / 3,000 = 10</div>
+            <p>Ten physical shards, assuming writes spread evenly, which is why the shard key matters as much as the count. With logical shards, Crumb might start with 1,024 logical shards on 10 databases, and grow to 20 databases later by moving logical shards rather than rehashing anything.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Statement, row-based and logical replication <small>what gets shipped</small></summary>
+        <div class="deep-body">
+          <p>Replicas can receive the SQL statements (fragile: <code>NOW()</code> and random functions differ), the physical changes to disk pages (PostgreSQL streaming replication: exact, but replicas must run the same major version), or logical row changes ("row 41 updated, these columns"). Logical replication can feed different database versions, other systems and change-data-capture pipelines, which is why it's popular for migrations and for keeping caches and search indexes in sync.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Multi-leader and leaderless replication <small>writes everywhere</small></summary>
+        <div class="deep-body">
+          <p>With one leader, all writes funnel to one place. Multi-leader setups accept writes in several regions and exchange them, giving low write latency everywhere at the cost of write conflicts (see conflict resolution in <a href="../1-fundamentals/7-cap-theorem.html#deep">CAP</a>). Leaderless systems like Cassandra let any replica accept writes and use quorums. Both are powerful, and both push conflict handling into your design; most teams stay single-leader until geography forces otherwise.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Directory-based sharding <small>a lookup service</small></summary>
+        <div class="deep-body">
+          <p>Instead of computing the shard from a hash, keep an explicit table: tenant 7 → shard 3. It allows moving individual big tenants to their own shard, at the cost of a lookup service that must be fast, cached and highly available. Many B2B products use a hybrid: hash by default, directory overrides for the largest customers.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Distributed SQL <small>sharding as a product</small></summary>
+        <div class="deep-body">
+          <p>CockroachDB, YugabyteDB, Google Spanner and TiDB shard automatically by key range, split and move ranges as they grow, and support cross-shard transactions using consensus. They remove much of the manual work, in exchange for higher per-write latency (consensus round trips) and their own operational learning curve. Vitess and Citus take a middle path, sharding MySQL and PostgreSQL respectively.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: routing and read-your-writes</h2>
+<pre class="code" data-lang="python">LOGICAL_SHARDS = 1024
+SHARD_MAP = load_shard_map()          # logical shard -> database, cached, versioned
+
+def db_for_recipe(recipe_id: int):
+    logical = xxhash64(recipe_id) % LOGICAL_SHARDS
+    return SHARD_MAP[logical]
+
+def post_comment(user, recipe_id, text):
+    db = db_for_recipe(recipe_id)
+    with db.primary.transaction() as tx:
+        tx.execute("INSERT INTO comments (id, recipe_id, user_id, body) VALUES (%s, %s, %s, %s)",
+                   (snowflake.next_id(), recipe_id, user.id, text))
+        lsn = tx.scalar("SELECT pg_current_wal_lsn()")
+    # Remember how far this user's writes have got, per database.
+    session.last_write_lsn[db.name] = lsn
+
+def comments_for(user, recipe_id):
+    db = db_for_recipe(recipe_id)
+    need = session.last_write_lsn.get(db.name)
+    replica = db.pick_replica(pinned_to=user.id)            # monotonic reads
+    if need and replica.scalar("SELECT pg_last_wal_replay_lsn() >= %s", (need,)) is not True:
+        replica = db.primary                                 # read-your-writes fallback
+    return replica.query("SELECT * FROM comments WHERE recipe_id = %s ORDER BY id DESC LIMIT 50",
+                         (recipe_id,))</pre>
+      <p>The LSN check is the precise version of "read from the primary for a few seconds after writing": it only falls back to the primary when the user's replica truly hasn't caught up. Snowflake IDs mean <code>ORDER BY id</code> is also newest-first.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Replicas for reads, with read-your-writes for the author, since lag would make posts vanish."</li><li>"Shard by conversation ID because that's what every read is scoped to; user history comes from a secondary index."</li><li>"1,024 logical shards on a handful of databases, so resharding is moving shards, not rehashing."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Sharding by timestamp for write-heavy data.</li><li>Using auto-increment IDs across shards.</li><li>Sharding before indexes, caching and a bigger machine have been tried.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">A user edits their profile, then immediately sees the old version. Reads go to async replicas. What's the targeted fix?</p>
+          <div class="q-options">
+            <button data-why="Synchronous replication to every replica would slow every write and still not cover all cases (a replica can be promoted).">Make all replication synchronous.</button>
+            <button data-why="More replicas don't reduce lag; they add more copies that can lag.">Add more replicas.</button>
+            <button data-why="Read-your-writes: route this user's reads to the primary (or a caught-up replica) after they write. Cheap and precise.">Read-your-writes: send that user's reads to the primary, or a replica past their last write.</button>
+            <button data-why="Caching would make the stale view last longer, not shorter.">Cache profiles for longer.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">Why does adding read replicas not help when the primary is at its write limit?</p>
+          <div class="q-options">
+            <button data-why="Every replica replays every write, so writes still all go through one primary. Only sharding splits writes.">Every write must still go through the primary, and every replica repeats it.</button>
+            <button data-why="Replicas accept reads fine; the issue is that they can't take writes.">Replicas can't serve reads while the primary is busy.</button>
+            <button data-why="Replication doesn't double write cost on the primary in a way that matters here; the core issue is that writes don't spread.">Replicas double the primary's work.</button>
+            <button data-why="Replicas do work with large datasets; they just hold a full copy.">Replicas only work for small datasets.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">Comments are range-sharded by <code>created_at</code>. Storage is perfectly balanced. What's the problem?</p>
+          <div class="q-options">
+            <button data-why="Range-by-time is actually great for time-range queries.">Queries by date are slow.</button>
+            <button data-why="Old shards are mostly read-only, not overloaded.">Old shards fill up with too much data.</button>
+            <button data-why="IDs are a separate concern from the shard key.">Comment IDs collide.</button>
+            <button data-why="Every new write has a recent timestamp, so all writes hit the newest shard: a hot tail.">All new writes land on the newest shard.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">Why do systems use 1,024 logical shards on, say, 8 physical databases?</p>
+          <div class="q-options">
+            <button data-why="Queries still go to one physical database per key.">To make every query touch 1,024 databases.</button>
+            <button data-why="Growing means moving whole logical shards and updating a map; the key-to-logical-shard hash never changes.">So resharding means moving logical shards between machines, never rehashing keys.</button>
+            <button data-why="Backups are per physical database.">Because backups need small files.</button>
+            <button data-why="Logical shards are about future movement, not compression.">To compress data better.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">Why did Notion choose workspace ID as its shard key?</p>
+          <div class="q-options">
+            <button data-why="It was about query scope, not ID format.">Because workspace IDs are sequential.</button>
+            <button data-why="Workspaces vary widely in size; even size wasn't the reason.">Because all workspaces are the same size.</button>
+            <button data-why="Nearly every query is scoped to one workspace, so nearly every query hits a single shard, and related data stays together.">Because almost every query is scoped to a single workspace.</button>
+            <button data-why="Postgres doesn't impose a shard key; Notion chose it.">Because Postgres requires it.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Comments that stay put</h2>
+        <ul>
+          <li>Read-your-writes using the LSN check, and replica pinning per user. Vanishing-comment tickets: zero.</li>
+          <li>Comments and likes moved to 1,024 logical shards on 8 Postgres databases, keyed by <code>recipe_id</code>, with hot recipes split into 4 sub-shards.</li>
+          <li>A per-user comment index, updated asynchronously, serves profile pages.</li>
+          <li>Snowflake-style IDs everywhere new.</li>
+          <li>The migration ran with double writes and a two-week verification job before the switch.</li>
+        </ul>
+        <p class="next-hook">Booking a cook-along now does five things in one request: charge the card, save the booking, email the user, notify the chef and update analytics. On Tuesday the email provider slows down, every booking takes 9 seconds, and people start pressing "Book" twice.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="2-caching.html"><span>Previous lesson</span><b>Caching</b></a>
+        <a class="next" href="../messaging/1-queues-and-streams.html"><span>Next lesson</span><b>Queues and streams</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge } = window.Course;
+  const S = 4, RECIPES = 1000, USERS = 5000, N = 40000;
+  let seed = 5;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const zipfRecipe = () => Math.min(RECIPES - 1, Math.floor(Math.pow(rnd(), 2.2) * RECIPES));
+  const h = x => { x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); return (x ^ (x >>> 16)) >>> 0; };
+  const comments = [];
+  for (let i = 0; i < N; i++) comments.push({ id: i + 1, recipe: zipfRecipe(), user: Math.floor(rnd() * USERS), day: Math.floor(i / N * 365) });
+  const TODAY = 364, VIRAL = 7;
+  const today = n => { const out = []; for (let i = 0; i < n; i++) out.push({ id: N + i + 1, recipe: zipfRecipe(), user: Math.floor(rnd() * USERS), day: TODAY }); return out; };
+  const normalToday = today(600);
+  const viralToday = normalToday.concat(Array.from({ length: 900 }, (_, i) => ({ id: N + 700 + i, recipe: VIRAL, user: Math.floor(rnd() * USERS), day: TODAY, sub: i % 4 })));
+  const HOT = new Set([VIRAL, 0, 1, 2]);
+
+  function shardOf(c, key) {
+    if (key === 'comment') return h(c.id) % S;
+    if (key === 'time') return Math.min(S - 1, Math.floor(c.day / 365 * S));
+    if (key === 'user') return h(c.user + 7) % S;
+    if (key === 'recipe') return h(c.recipe + 13) % S;
+    if (key === 'recipe-split') return HOT.has(c.recipe) ? (h(c.recipe + 13) + (c.sub ?? (c.id % 4))) % S : h(c.recipe + 13) % S;
+  }
+  const box = $('#shards');
+  for (let i = 0; i < S; i++) box.insertAdjacentHTML('beforeend', `<div class="shard" id="sd${i}"><h4>shard ${i + 1}</h4><div class="bars"><span>stored <b id="sdn${i}"></b><div class="bar-t"><div class="bar-f data" id="sdd${i}"></div></div></span><span>today <b id="sdw${i}"></b><div class="bar-t"><div class="bar-f write" id="sdt${i}"></div></div></span></div></div>`);
+
+  function render() {
+    const key = $('#sh-key').value, q = $('#sh-query').value, viral = $('#sh-viral').checked;
+    const data = new Array(S).fill(0), writes = new Array(S).fill(0);
+    comments.forEach(c => data[shardOf(c, key)]++);
+    (viral ? viralToday : normalToday).forEach(c => writes[shardOf(c, key)]++);
+    const maxD = Math.max(...data), maxW = Math.max(...writes);
+    const avgD = data.reduce((a, b) => a + b) / S, avgW = writes.reduce((a, b) => a + b) / S;
+    // which shards does the query touch?
+    let touched;
+    if (q === 'recipe') {
+      const r = viral ? VIRAL : 3;
+      const sample = comments.filter(c => c.recipe === r).concat((viral ? viralToday : normalToday).filter(c => c.recipe === r));
+      touched = new Set(key === 'comment' || key === 'time' || key === 'user' ? sample.map(c => shardOf(c, key)) : sample.map(c => shardOf(c, key)));
+      if (key === 'comment' || key === 'user') touched = new Set([0, 1, 2, 3]);   // no key in the query → scatter-gather
+    } else {
+      touched = key === 'user' ? new Set([h(42 + 7) % S]) : new Set([0, 1, 2, 3]);
+    }
+    for (let i = 0; i < S; i++) {
+      $('#sdn' + i).textContent = data[i].toLocaleString();
+      $('#sdw' + i).textContent = writes[i];
+      $('#sdd' + i).style.width = (data[i] / maxD * 100) + '%';
+      $('#sdt' + i).style.width = (writes[i] / Math.max(maxW, 1) * 100) + '%';
+      $('#sd' + i).classList.toggle('touched', touched.has(i));
+    }
+    const ds = maxD / avgD, ws = maxW / avgW;
+    const dEl = $('#sh-data'); dEl.textContent = ds.toFixed(2) + '×'; dEl.className = ds < 1.5 ? 'good' : 'bad';
+    const wEl = $('#sh-write'); wEl.textContent = ws.toFixed(2) + '×'; wEl.className = ws < 1.5 ? 'good' : 'bad';
+    const tEl = $('#sh-touch'); tEl.textContent = touched.size + ' of ' + S; tEl.className = touched.size === 1 ? 'good' : touched.size === S ? 'bad' : 'warn';
+    if (q === 'recipe' && !viral && touched.size === 1 && ws < 1.5) challenge($('#sh-ch1'), true);
+    if (q === 'recipe' && viral && (key === 'recipe' || key === 'recipe-split') && ws < 1.5) challenge($('#sh-ch2'), true);
+  }
+  ['#sh-key', '#sh-query', '#sh-viral'].forEach(id => $(id).addEventListener('change', render));
+  render();
+})();
+</script>
+</body>
+</html>

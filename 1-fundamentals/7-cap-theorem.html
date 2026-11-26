@@ -1,531 +1,798 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CAP Theorem — System Design Fundamentals</title>
-  <meta name="description" content="Master the CAP Theorem. Understand the inescapable trade-off between Consistency and Availability during a network partition.">
-  <style>
-    :root {
-      --bg: #ffffff;
-      --bg-secondary: #f7f6f3;
-      --bg-tertiary: #f0efec;
-      --border: #e9e9e7;
-      --text: #1a1a1a;
-      --text-muted: #6b6b6b;
-      --accent: #2563eb;
-      --accent-light: #eff6ff;
-      --success: #16a34a;
-      --success-light: #f0fdf4;
-      --warning: #d97706;
-      --warning-light: #fffbeb;
-      --danger: #dc2626;
-      --danger-light: #fef2f2;
-      --code-bg: #1e1e2e;
-      --code-text: #cdd6f4;
-      --radius: 8px;
-      --radius-lg: 12px;
-      --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
-      --shadow-md: 0 4px 6px rgba(0,0,0,0.07), 0 2px 4px rgba(0,0,0,0.04);
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; font-size: 16px; }
-    .container { max-width: 860px; margin: 0 auto; padding: 0 24px; }
-    .topnav { border-bottom: 1px solid var(--border); padding: 14px 0; position: sticky; top: 0; background: rgba(255,255,255,0.95); backdrop-filter: blur(8px); z-index: 100; }
-    .topnav .container { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
-    .topnav a { color: var(--accent); text-decoration: none; }
-    .topnav a:hover { text-decoration: underline; }
-    .topnav .sep { color: var(--border); }
-    
-    .page-header { padding: 60px 0 48px; border-bottom: 1px solid var(--border); }
-    .badges { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-    .badge { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 10px; border-radius: 20px; border: 1px solid; }
-    .badge-beginner { color: var(--success); border-color: var(--success); background: var(--success-light); }
-    .badge-topic { color: var(--accent); border-color: var(--accent); background: var(--accent-light); }
-    .badge-time { color: var(--text-muted); border-color: var(--border); background: var(--bg-secondary); }
-    
-    h1 { font-size: 2.8em; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin-bottom: 16px; }
-    .page-subtitle { font-size: 1.2em; color: var(--text-muted); max-width: 600px; }
-    section { padding: 56px 0; border-bottom: 1px solid var(--border); }
-    section:last-of-type { border-bottom: none; }
-    h2 { font-size: 1.8em; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; }
-    h3 { font-size: 1.25em; font-weight: 600; margin-bottom: 12px; }
-    p { margin-bottom: 16px; }
-    
-    .section-label { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
-    
-    .toc { background: var(--bg-secondary); border-radius: var(--radius-lg); padding: 24px; margin: 32px 0; }
-    .toc h3 { margin-bottom: 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); font-weight: 700; }
-    .toc ol { padding-left: 20px; }
-    .toc li { margin-bottom: 8px; }
-    .toc a { color: var(--accent); text-decoration: none; font-size: 14px; }
-    .toc a:hover { text-decoration: underline; }
-    
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 20px; border-radius: var(--radius); border: none; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.15s; font-family: inherit; }
-    .btn-primary { background: var(--accent); color: white; }
-    .btn-primary:hover { background: #1d4ed8; transform: translateY(-1px); box-shadow: var(--shadow-md); }
-    .btn-secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
-    .btn-secondary:hover { background: var(--bg-secondary); }
-    .btn-danger { background: var(--danger); color: white; }
-    .btn-danger:hover { background: #b91c1c; }
-    
-    .callout { border-radius: var(--radius); padding: 16px 20px; margin: 20px 0; font-size: 14px; display: flex; gap: 12px; }
-    .callout-icon { font-size: 18px; flex-shrink: 0; line-height: 1.5; }
-    .callout.info { background: var(--accent-light); border: 1px solid #bfdbfe; }
-    .callout.warning { background: var(--warning-light); border: 1px solid #fde68a; }
-    .callout.tip { background: var(--success-light); border: 1px solid #bbf7d0; }
-    .callout.danger { background: var(--danger-light); border: 1px solid #fecaca; }
-
-    /* Meme Style */
-    .meme-box { background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid #a855f7; border-radius: var(--radius-lg); padding: 20px 24px; margin: 32px 0; font-size: 15px; line-height: 1.6; }
-    .meme-label { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: #9333ea; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
-    .meme-setup { color: var(--text-muted); font-style: italic; margin-bottom: 8px; }
-    .meme-punchline { color: var(--text); font-weight: 700; font-family: 'JetBrains Mono','Fira Code',monospace; font-size: 14px; background: rgba(168, 85, 247, 0.1); padding: 8px 12px; border-radius: var(--radius); display: inline-block; }
-
-    /* CAP Triangle */
-    .cap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 24px 0; }
-    .cap-card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
-    .cap-card-title { font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-    .cap-c .cap-card-title { color: #2563eb; }
-    .cap-a .cap-card-title { color: #16a34a; }
-    .cap-p .cap-card-title { color: #9333ea; }
-    
-    /* Code Block */
-    .code-block { background: var(--code-bg); border-radius: var(--radius); overflow: hidden; margin: 20px 0; }
-    .code-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.08); }
-    .code-lang { font-size: 11px; color: #7f849c; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
-    .code-content { padding: 20px; font-family: 'JetBrains Mono',monospace; font-size: 13px; line-height: 1.8; overflow-x: auto; color: var(--code-text); margin: 0; }
-    .tok-kw { color: #cba6f7; } .tok-fn { color: #89b4fa; } .tok-str { color: #a6e3a1; } .tok-num { color: #fab387; } .tok-cmt { color: #6c7086; font-style: italic; } .tok-cls { color: #f9e2af; }
-
-    /* Interactive Simulator */
-    .sim-container { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 32px; margin: 32px 0; }
-    .sim-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }
-    .toggle-group { display: flex; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-    .toggle-btn { padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; background: none; color: var(--text-muted); transition: all 0.2s; }
-    .toggle-btn.active { background: var(--accent); color: white; }
-    
-    .net-canvas { display: flex; justify-content: space-between; align-items: center; position: relative; padding: 40px 0; }
-    .server-node { background: var(--bg); border: 2px solid var(--text); border-radius: var(--radius-lg); padding: 20px; width: 160px; text-align: center; z-index: 2; position: relative; box-shadow: var(--shadow); }
-    .server-title { font-weight: 800; font-size: 14px; margin-bottom: 12px; }
-    .server-data { font-family: monospace; font-size: 16px; font-weight: 700; background: var(--bg-tertiary); padding: 8px; border-radius: 4px; border: 1px solid var(--border); }
-    
-    .user-node { font-size: 12px; font-weight: 600; background: var(--bg); border: 1px solid var(--border); padding: 6px 12px; border-radius: 20px; position: absolute; }
-    #user-a { top: -10px; left: 0; }
-    #user-b { bottom: -10px; right: 0; }
-    
-    .link-line { position: absolute; top: 50%; left: 160px; right: 160px; height: 4px; background: var(--success); transform: translateY(-50%); z-index: 1; transition: all 0.3s; display: flex; align-items: center; justify-content: center; }
-    .link-line.broken { background: var(--danger); opacity: 0.3; }
-    .cut-icon { font-size: 32px; color: var(--danger); font-weight: 900; display: none; text-shadow: 2px 2px 0 var(--bg); }
-    .link-line.broken .cut-icon { display: block; animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
-    @keyframes popIn { 0% { transform: scale(0); } 100% { transform: scale(1); } }
-    
-    .action-panel { display: flex; gap: 12px; justify-content: center; margin-top: 32px; }
-    .sim-log { margin-top: 24px; padding: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); font-family: monospace; font-size: 12px; height: 100px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-    .sim-log .log-read { color: #2563eb; }
-    .sim-log .log-write { color: #16a34a; }
-    .sim-log .log-err { color: #dc2626; }
-    .sim-log .log-warn { color: #d97706; }
-
-    /* Quiz */
-    .quiz-progress { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-    .progress-bar-wrap { flex: 1; height: 6px; background: var(--border); border-radius: 3px; margin: 0 16px; }
-    .progress-bar { height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.4s ease; }
-    .quiz-question { background: var(--bg-secondary); border-radius: var(--radius-lg); padding: 24px; margin-bottom: 24px; }
-    .quiz-q-text { font-weight: 600; font-size: 15px; margin-bottom: 16px; }
-    .quiz-options { display: flex; flex-direction: column; gap: 10px; }
-    .quiz-option { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 2px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: all 0.15s; background: var(--bg); font-size: 14px; text-align: left; }
-    .quiz-option:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-light); }
-    .quiz-option.correct { border-color: var(--success); background: var(--success-light); color: #15803d; font-weight: 600; }
-    .quiz-option.wrong { border-color: var(--danger); background: var(--danger-light); color: var(--danger); }
-    .quiz-option:disabled { cursor: default; }
-    .quiz-option .opt-letter { width: 26px; height: 26px; border-radius: 50%; background: var(--bg-secondary); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
-    .quiz-explanation { margin-top: 12px; padding: 12px 16px; border-radius: var(--radius); font-size: 14px; display: none; line-height: 1.6; }
-    .quiz-explanation.show { display: block; animation: fadeIn 0.3s ease; }
-    .quiz-explanation.correct-exp { background: var(--success-light); color: #15803d; border-left: 3px solid var(--success); }
-    .quiz-explanation.wrong-exp { background: var(--danger-light); color: #b91c1c; border-left: 3px solid var(--danger); }
-    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-    
-    .page-footer { border-top: 1px solid var(--border); padding: 48px 0; }
-    .footer-nav { display: flex; justify-content: space-between; margin-top: 32px; }
-    .footer-nav a { display: flex; align-items: center; gap: 8px; color: var(--accent); text-decoration: none; font-weight: 500; font-size: 14px; padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--radius); transition: all 0.15s; }
-    .footer-nav a:hover { background: var(--accent-light); border-color: var(--accent); }
-    
-    @media (max-width: 640px) { h1 { font-size: 2em; } .net-canvas { flex-direction: column; gap: 60px; } .link-line { left: 50%; top: 120px; bottom: 120px; width: 4px; height: auto; transform: translateX(-50%); } .user-node { position: relative; top: auto; bottom: auto; left: auto; right: auto; margin-bottom: 12px; display: inline-block; } }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The CAP Theorem | System Design Notes</title>
+<meta name="description" content="What CAP really says, why 'pick two' is the wrong way to remember it, and how to choose consistency or availability per operation. With a three-region partition simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  /* Partition simulator */
+  #capsim .node-box { transition: opacity .2s; }
+  #capsim .refusing .node-box { opacity: .55; }
+  #capsim .cut-mark { display: none; }
+  #capsim.is-cut .cut-mark { display: inline; }
+  #capsim.is-cut .cable { stroke: var(--red); stroke-dasharray: 4 7; opacity: .7; }
+  #capsim .packet { opacity: 0; }
+  #capsim .badge-bg { fill: var(--sunk); }
+  #capsim .refusing .badge-bg { fill: var(--red-soft); }
+  #capsim .majority .badge-bg { fill: var(--green-soft); }
+  .cap-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; width: 100%; }
+  .cap-actions .who-lbl { font-size: .78rem; color: var(--muted); font-weight: 700; margin: 4px 0 -2px; }
+  .cap-col { display: grid; gap: 6px; align-content: start; }
+  .crumb-ops td:first-child { font-weight: 700; }
+  .pill { display: inline-block; font: 700 .76rem/1 var(--mono); padding: 4px 7px; border-radius: 4px; }
+  .pill-cp { background: var(--teal-soft); color: var(--teal); }
+  .pill-ap { background: var(--amber-soft); color: var(--amber); }
+  .pill-na { background: var(--sunk); color: var(--muted); }
+</style>
 </head>
-<body>
-<nav class="topnav">
-  <div class="container">
-    <a href="../index.html">&#127968; Home</a>
-    <span class="sep">&#8250;</span>
-    <a href="#">1. Fundamentals</a>
-    <span class="sep">&#8250;</span>
-    <span>CAP Theorem</span>
-  </div>
-</nav>
+<body data-page="cap-theorem">
+<a class="skip" href="#main">Skip to the lesson</a>
 
-<header class="page-header">
-  <div class="container">
-    <div class="badges">
-      <span class="badge badge-topic">Fundamentals</span>
-      <span class="badge badge-beginner">Deep Dive Masterclass</span>
-      <span class="badge badge-time">&#9201; ~20 min read</span>
-    </div>
-    <h1>The CAP Theorem</h1>
-    <p class="page-subtitle">
-      The immutable law of distributed systems. When the network breaks, you are forced to make a terrible choice: serve outdated data, or serve no data at all.
-    </p>
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Fundamentals</a> / Lesson 7</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">07</div>
+  <div>
+    <p class="lesson-kicker">Fundamentals, lesson 7 of 10</p>
+    <h1>The CAP theorem</h1>
+    <p class="lesson-dek">When the network between your servers breaks, every request forces a choice: answer with data that might be wrong, or refuse to answer. CAP is the proof that you can't avoid choosing. The useful skill is choosing well, one operation at a time.</p>
+    <ul class="lesson-facts">
+      <li><b>25 min</b> read</li>
+      <li>Builds on <a href="6-fault-tolerance.html">fault tolerance</a></li>
+      <li>You'll leave able to explain CP vs AP without the "pick two" myth</li>
+    </ul>
   </div>
 </header>
 
-<div class="container">
-  <div class="meme-box">
-    <div class="meme-label">&#128269; LOOKS INSIDE</div>
-    <div class="meme-setup">Junior dev proposing a globally distributed database that is "100% Consistent and 100% Available across multiple continents."</div>
-    <div class="meme-punchline">Eric Brewer (Creator of CAP): "I'm going to stop you right there." ✋</div>
-  </div>
-
-  <nav class="toc">
-    <h3>&#128203; On this page</h3>
-    <ol>
-      <li><a href="#definitions">1. What does CAP stand for?</a></li>
-      <li><a href="#partition">2. Why "CA" is a Lie (The Reality of the Network)</a></li>
-      <li><a href="#dilemma">3. The Dilemma: CP vs AP</a></li>
-      <li><a href="#simulator">4. Interactive Split-Brain Simulator</a></li>
-      <li><a href="#databases">5. Real-World Database Classification</a></li>
-      <li><a href="#code">6. Python Code: Handling CP and AP</a></li>
-      <li><a href="#quiz">7. Quiz &#129514;</a></li>
-    </ol>
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">Crumb goes to Europe</a></li>
+        <li><a href="#letters">What C, A and P mean</a></li>
+        <li><a href="#myth">The "pick two" myth</a></li>
+        <li><a href="#moment">The moment of choice</a></li>
+        <li><a href="#simulator">Simulator: three regions</a></li>
+        <li><a href="#per-op">Choose per operation</a></li>
+        <li><a href="#databases">Where real databases sit</a></li>
+        <li><a href="#pacelc">PACELC: the other 99%</a></li>
+        <li><a href="#incident">Incident: GitHub, 2018</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
   </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>Crumb goes to Europe</h2>
+      <p class="lede">Crumb now has a second region. Most users in Germany were waiting 300 ms for every page, so Moazzam stood up a copy of the stack in Frankfurt and replicates data across the Atlantic from Virginia. It worked well for eleven days.</p>
+
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#eng</span><span class="when">Thursday, 21:40 CET</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>21:40</time></div><div class="say">WARN replication lag us-east-1 → eu-central-1 = 94s and climbing</div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>21:41</time></div><div class="say"><p>is that bad? the Berlin launch post is doing really well</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>21:41</time></div><div class="say"><p>It means Frankfurt can't hear Virginia. Both sides are still up and still taking writes. They just can't tell each other about them.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>21:42</time></div><div class="say"><p>so everything's working</p></div></div>
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>21:47</time></div><div class="say">TICKET #2291 "I paid for seat 12 at Saturday's sourdough cook-along. So did my neighbour. We both have confirmation emails."</div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>21:47</time></div><div class="say"><p>That part is not working.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>21:49</time></div><div class="say"><p>can't we make both regions always agree AND always stay up? feels like a config thing</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>21:50</time></div><div class="say"><p>There's a theorem about exactly that. It says no.</p></div></div>
+        </div>
+      </div>
+
+      <p>Two things happened that night, and they deserve different answers. A like count that's a few minutes behind in Berlin is harmless. Two people holding the same seat is a refund, an apology and a bad review. This lesson is about telling those cases apart before the cable breaks, not after.</p>
+    </section>
+
+    <section id="letters">
+      <h2>What C, A and P actually mean</h2>
+      <p>Eric Brewer proposed CAP as a conjecture in a keynote in 2000. Seth Gilbert and Nancy Lynch proved it in 2002. The proof uses precise definitions, and most confusion about CAP comes from using looser everyday meanings of the three words.</p>
+
+      <dl class="defs">
+        <dt>Consistency</dt>
+        <dd>Specifically <strong>linearizability</strong>: the system behaves as if there were a single copy of the data. Once a write completes, every later read, from anywhere, sees it or something newer. This is a much stronger and narrower idea than the C in ACID, which is about keeping database rules intact.</dd>
+        <dt>Availability</dt>
+        <dd>Every request that reaches a node that hasn't crashed gets a real, non-error answer. Not "within some SLA", not "most requests". Every one. A node that answers "try again later" isn't available in the CAP sense.</dd>
+        <dt>Partition tolerance</dt>
+        <dd>The system keeps operating even when the network drops or delays any number of messages between nodes. A partition splits nodes into groups that can each reach their clients but not each other.</dd>
+      </dl>
+
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 250" role="img" aria-labelledby="f1t">
+          <title id="f1t">A partition: Virginia and Ohio can talk to each other, Frankfurt is cut off from both, but every region can still reach its own users.</title>
+          <defs><marker id="ah1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="20" width="330" height="210" rx="14" class="n-soft"/>
+          <text x="40" y="46" class="t-m">side A: can reach a majority</text>
+          <rect x="460" y="20" width="280" height="210" rx="14" class="n-soft"/>
+          <text x="480" y="46" class="t-m">side B: alone</text>
+          <rect x="60" y="70" width="120" height="56" rx="8" class="n-green"/><text x="120" y="96" class="t-b mid">Virginia</text><text x="120" y="114" class="t-s mid">replica 1</text>
+          <rect x="200" y="150" width="120" height="56" rx="8" class="n-green"/><text x="260" y="176" class="t-b mid">Ohio</text><text x="260" y="194" class="t-s mid">replica 2</text>
+          <rect x="540" y="105" width="130" height="56" rx="8" class="n-amber"/><text x="605" y="131" class="t-b mid">Frankfurt</text><text x="605" y="149" class="t-s mid">replica 3</text>
+          <path d="M180 112 L200 165" class="l-green"/>
+          <path d="M180 98 L540 128" class="l-red dash"/>
+          <path d="M320 176 L540 140" class="l-red dash"/>
+          <g><circle cx="400" cy="140" r="15" class="f-surface"/><path d="M392 132 l16 16 M408 132 l-16 16" class="l-red"/></g>
+          <text x="400" y="206" class="t-red mid">no messages cross</text>
+          <path d="M100 205 L110 128" class="l" marker-end="url(#ah1)"/><text x="80" y="222" class="t-s">users in the US</text>
+          <path d="M640 205 L620 163" class="l" marker-end="url(#ah1)"/><text x="580" y="222" class="t-s">users in Germany</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> A partition isn't servers dying. Every node here is healthy and reachable by its own users. They just can't reach each other, and that is when CAP applies.</figcaption>
+      </figure>
+
+      <p>The theorem itself is short: <strong>during a partition, a system can't be both consistent and available.</strong> The proof is almost obvious once you picture it. A user writes to Virginia. Another user reads from Frankfurt. Frankfurt can't hear about the write. It can either answer with what it has (available, but now inconsistent) or decline to answer until it can check (consistent, but not available). There's no third option, because no message can get across.</p>
+    </section>
+
+    <section id="myth">
+      <h2>The "pick two" myth</h2>
+      <p>CAP is usually taught as a triangle: pick any two of C, A and P. That framing does real damage, because it suggests "CA" is an option you can choose. It isn't.</p>
+
+      <div class="callout" data-kind="warn">
+        <span class="callout-title">You don't get to decline partitions</span>
+        <p>Partitions aren't a design choice, they're weather. Switches fail. A cloud provider misroutes traffic for 40 seconds. A garbage-collection pause makes a healthy node look dead to its peers. A firewall rule gets pushed with a typo. If your system has more than one node, partitions will happen. The only design decision is what the system does when one happens.</p>
+      </div>
+
+      <p>Brewer said this himself in a 2012 retrospective, <em>CAP Twelve Years Later</em>: the "2 of 3" formulation was always misleading. A better way to remember it:</p>
+
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 230" role="img" aria-labelledby="f2t">
+          <title id="f2t">Decision tree. Is there a partition? If yes, choose consistency or availability. If no, choose latency or consistency. This is PACELC.</title>
+          <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="280" y="16" width="200" height="50" rx="25" class="n"/><text x="380" y="46" class="t-b mid">Is there a partition?</text>
+          <path d="M330 66 L190 116" class="l" marker-end="url(#ah2)"/><text x="232" y="88" class="t-red">yes (rare)</text>
+          <path d="M430 66 L570 116" class="l" marker-end="url(#ah2)"/><text x="512" y="88" class="t-green">no (almost always)</text>
+          <rect x="60" y="120" width="260" height="48" rx="8" class="n-red"/><text x="190" y="149" class="t-b mid">Consistency or Availability?</text>
+          <rect x="440" y="120" width="260" height="48" rx="8" class="n-green"/><text x="570" y="149" class="t-b mid">Consistency or Latency?</text>
+          <text x="190" y="196" class="t-m mid">this half is CAP</text>
+          <text x="570" y="196" class="t-m mid">this half is the "ELC" in PACELC</text>
+          <text x="380" y="222" class="t-s mid">single-node databases sit outside this tree entirely: no network between nodes, nothing to partition</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> CAP covers the left branch only. Most of the time you're on the right branch, trading consistency against speed. More on that in the <a href="#pacelc">PACELC section</a>.</figcaption>
+      </figure>
+
+      <p>So when someone tells you their single PostgreSQL server is "a CA system", the honest reply is that CAP doesn't describe it at all. It's one machine. If it goes down it's unavailable, and if you add asynchronous replicas, reads from those replicas can be stale. Nothing about that is CA.</p>
+    </section>
+
+    <section id="moment">
+      <h2>The moment of choice, slowed down</h2>
+      <p>Here's the seat-12 incident as a sequence diagram. Time runs downward. Watch what happens to the replication message.</p>
+
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 420" role="img" aria-labelledby="f3t">
+          <title id="f3t">Sequence: Boston buyer books seat 12 in Virginia, replication to Frankfurt is lost, Berlin buyer asks Frankfurt. In CP mode Frankfurt refuses; in AP mode it says the seat is free and books it again.</title>
+          <defs>
+            <marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker>
+            <marker id="ah3r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head-red"/></marker>
+            <marker id="ah3t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head-teal"/></marker>
+          </defs>
+          <text x="90" y="28" class="t-b mid">Boston buyer</text>
+          <text x="280" y="28" class="t-b mid">Virginia</text>
+          <text x="480" y="28" class="t-b mid">Frankfurt</text>
+          <text x="670" y="28" class="t-b mid">Berlin buyer</text>
+          <path d="M90 40 V400 M280 40 V400 M480 40 V400 M670 40 V400" class="l-faint dash"/>
+          <path d="M90 70 H276" class="l" marker-end="url(#ah3)"/><text x="185" y="62" class="t mid">book seat 12</text>
+          <path d="M280 100 H90" class="l" marker-end="url(#ah3)"/><text x="185" y="94" class="t-green mid">confirmed</text>
+          <path d="M280 120 L400 150" class="l-red dash"/><text x="412" y="160" class="t-red">✗ lost in the partition</text>
+          <path d="M670 190 H484" class="l" marker-end="url(#ah3)"/><text x="575" y="182" class="t mid">is seat 12 free?</text>
+          <rect x="300" y="215" width="200" height="30" rx="6" class="n-soft"/><text x="400" y="235" class="t-m mid">Frankfurt now has to choose</text>
+          <rect x="40" y="270" width="330" height="124" rx="10" class="n-teal"/>
+          <text x="56" y="294" class="t-teal">IF CONSISTENT (CP)</text>
+          <text x="56" y="318" class="t">"I can't reach a majority, so I</text>
+          <text x="56" y="336" class="t">can't know. Booking paused."</text>
+          <text x="56" y="362" class="t-m">One annoyed buyer, retries later.</text>
+          <text x="56" y="380" class="t-m">Seat 12 has exactly one owner.</text>
+          <rect x="390" y="270" width="330" height="124" rx="10" class="n-amber"/>
+          <text x="406" y="294" class="t-amber">IF AVAILABLE (AP)</text>
+          <text x="406" y="318" class="t">"Seat 12 is free!" Books it.</text>
+          <text x="406" y="336" class="t">Sends a confirmation email.</text>
+          <text x="406" y="362" class="t-m">Two happy buyers, for now.</text>
+          <text x="406" y="380" class="t-m">One of them is about to be refunded.</text>
+        </svg>
+        <figcaption><b>Figure 3.</b> Neither branch is wrong in general. For seat bookings, the left branch is clearly better. For a like counter, the right branch is clearly better. That's the whole lesson in one picture.</figcaption>
+      </figure>
+
+      <p>Notice the CP side isn't "down". Virginia and Ohio are still taking bookings for US users the entire time, because together they're a majority. Only the isolated minority, Frankfurt, has to refuse. Real CP systems (Raft, Paxos, ZooKeeper) work exactly this way: whichever side holds a majority of replicas keeps going, and the other side stops accepting writes.</p>
+    </section>
+
+    <section id="simulator">
+      <h2>Simulator: three regions and one seat</h2>
+      <p>This is Crumb's setup on Thursday night: two US regions, one in Europe, one like counter and one bookable seat. Cut the cable and try to break things. Then switch modes and try again.</p>
+
+      <div class="sim" id="capsim">
+        <div class="sim-head">
+          <h3>Virginia, Ohio and Frankfurt</h3>
+          <p>Writes replicate to every reachable region. Each region answers reads from its own copy.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> in AP mode, if a Berlin buyer and a Boston buyer both book seat 12 during the partition, what will each of them see? And what happens when the cable is repaired?</p>
+        <div class="sim-stage">
+          <svg viewBox="0 0 760 300" role="img" aria-label="Three database regions. Live values are listed in the readout below the diagram.">
+            <rect x="16" y="14" width="300" height="272" rx="16" class="f-sunk"/>
+            <text x="34" y="38" class="t-m">North America</text>
+            <rect x="476" y="14" width="268" height="272" rx="16" class="f-sunk"/>
+            <text x="494" y="38" class="t-m">Europe</text>
+            <path id="cable-va" class="cable l-teal" d="M250 104 C 360 104, 420 150, 520 150"/>
+            <path id="cable-oh" class="cable l-teal" d="M250 222 C 360 222, 420 160, 520 160"/>
+            <path class="l-green" d="M165 150 V176"/>
+            <g class="cut-mark"><circle cx="396" cy="155" r="17" class="f-surface"/><path d="M387 146 l18 18 M405 146 l-18 18" class="l-red"/></g>
+
+            <g id="nd-va">
+              <rect class="node-box n" x="80" y="52" width="170" height="98" rx="10"/>
+              <text x="96" y="76" class="t-b">Virginia</text>
+              <rect class="badge-bg" x="176" y="62" width="64" height="20" rx="4"/><text id="bd-va" x="208" y="76" class="t-s mid">synced</text>
+              <text x="96" y="104" class="t-m">likes</text><text id="lk-va" x="236" y="104" class="t-b end">412</text>
+              <text x="96" y="130" class="t-m">seat 12</text><text id="st-va" x="236" y="130" class="t-b end">free</text>
+            </g>
+            <g id="nd-oh">
+              <rect class="node-box n" x="80" y="176" width="170" height="98" rx="10"/>
+              <text x="96" y="200" class="t-b">Ohio</text>
+              <rect class="badge-bg" x="176" y="186" width="64" height="20" rx="4"/><text id="bd-oh" x="208" y="200" class="t-s mid">synced</text>
+              <text x="96" y="228" class="t-m">likes</text><text id="lk-oh" x="236" y="228" class="t-b end">412</text>
+              <text x="96" y="254" class="t-m">seat 12</text><text id="st-oh" x="236" y="254" class="t-b end">free</text>
+            </g>
+            <g id="nd-fra">
+              <rect class="node-box n" x="520" y="104" width="170" height="98" rx="10"/>
+              <text x="536" y="128" class="t-b">Frankfurt</text>
+              <rect class="badge-bg" x="616" y="114" width="64" height="20" rx="4"/><text id="bd-fra" x="648" y="128" class="t-s mid">synced</text>
+              <text x="536" y="156" class="t-m">likes</text><text id="lk-fra" x="676" y="156" class="t-b end">412</text>
+              <text x="536" y="182" class="t-m">seat 12</text><text id="st-fra" x="676" y="182" class="t-b end">free</text>
+            </g>
+            <circle id="pk1" class="packet f-teal" r="6" cx="250" cy="104"/>
+            <circle id="pk2" class="packet f-teal" r="6" cx="250" cy="222"/>
+          </svg>
+        </div>
+        <div class="sim-controls">
+          <div class="seg" id="cap-mode" role="group" aria-label="Partition behaviour">
+            <button type="button" data-value="AP" aria-pressed="true">AP: always answer</button>
+            <button type="button" data-value="CP" aria-pressed="false">CP: majority or nothing</button>
+          </div>
+          <button class="btn btn-danger" type="button" id="cap-cut">Cut the transatlantic cable</button>
+          <button class="btn" type="button" id="cap-reset">Reset</button>
+          <div class="cap-actions">
+            <div class="cap-col">
+              <span class="who-lbl">Boston buyer (uses Virginia)</span>
+              <button class="btn" type="button" data-act="like-va">Like the recipe</button>
+              <button class="btn" type="button" data-act="book-va">Book seat 12</button>
+            </div>
+            <div class="cap-col">
+              <span class="who-lbl">Berlin buyer (uses Frankfurt)</span>
+              <button class="btn" type="button" data-act="like-fra">Like the recipe</button>
+              <button class="btn" type="button" data-act="book-fra">Book seat 12</button>
+              <button class="btn" type="button" data-act="read-fra">Refresh the page (read)</button>
+            </div>
+          </div>
+        </div>
+        <div class="sim-readout">
+          <div><span>Stale reads served</span><b id="ro-stale">0</b></div>
+          <div><span>Requests refused</span><b id="ro-refused">0</b></div>
+          <div><span>Owners of seat 12</span><b id="ro-owners">0</b></div>
+          <div><span>Mode</span><b id="ro-mode">AP</b></div>
+        </div>
+        <div class="challenge" id="ch-1"><span class="challenge-mark"></span><div><b>Challenge 1: serve a stale read.</b> Get Frankfurt to show a like count that's behind Virginia.</div></div>
+        <div class="challenge" id="ch-2"><span class="challenge-mark"></span><div><b>Challenge 2: sell seat 12 twice.</b> Then repair the cable and watch what last-write-wins does to one of the buyers.</div></div>
+        <div class="challenge" id="ch-3"><span class="challenge-mark"></span><div><b>Challenge 3: protect the seat.</b> In CP mode, with the cable cut, try the Berlin booking and get it refused while Boston's still works.</div></div>
+        <ul class="sim-log" id="cap-log" aria-live="polite"><li class="info">All three regions in sync. Likes 412, seat 12 free.</li></ul>
+      </div>
+
+      <p>Two things to notice once you've played with it. First, after you repair the cable in AP mode, the like count comes back right. Increments from both sides can simply be added together; this is the idea behind <em>CRDTs</em>, data types designed to merge without conflicts. The seat doesn't come back right, because "who owns seat 12" has no sensible merge. Someone has to lose. Second, CP mode never needed a repair step for the seat. The cost was a refused request, paid up front.</p>
+    </section>
+
+    <section id="per-op">
+      <h2>Choose per operation, not per database</h2>
+      <p>The mistake Crumb made wasn't picking AP. It was picking AP for <em>everything</em>, because that's what the database did by default. In practice you decide per piece of data, by asking one question: <strong>if two regions disagree for a few minutes, what does it cost, and can we merge it afterwards?</strong></p>
+
+      <div class="tablewrap">
+        <table class="crumb-ops">
+          <thead><tr><th>Crumb data</th><th>Cost of a stale or conflicting value</th><th>Mergeable?</th><th>Choice</th></tr></thead>
+          <tbody>
+            <tr><td>Like counts</td><td>Count is a bit behind in one region</td><td>Yes, add the increments</td><td><span class="pill pill-ap">AP</span></td></tr>
+            <tr><td>Comments</td><td>A comment appears a minute late elsewhere</td><td>Yes, union of both sets</td><td><span class="pill pill-ap">AP</span></td></tr>
+            <tr><td>Watch history</td><td>Recommendations a little off</td><td>Yes, union</td><td><span class="pill pill-ap">AP</span></td></tr>
+            <tr><td>Recipe edits</td><td>Two edits clash, one is lost</td><td>Sometimes (keep both versions, let the author pick)</td><td><span class="pill pill-ap">AP</span> + conflict UI</td></tr>
+            <tr><td>Cook-along seats</td><td>Two people own one seat</td><td>No</td><td><span class="pill pill-cp">CP</span></td></tr>
+            <tr><td>Payments and refunds</td><td>Money charged twice, or never</td><td>No</td><td><span class="pill pill-cp">CP</span></td></tr>
+            <tr><td>Usernames</td><td>Two accounts called @sourdough</td><td>No</td><td><span class="pill pill-cp">CP</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Look at the pattern. Things that only <em>accumulate</em> (likes, comments, history) merge naturally and can stay available. Things that represent a <em>scarce resource or uniqueness</em> (a seat, a balance, a name) can't be merged, so they need a single source of truth, even if that means saying "try again" during a partition.</p>
+      <p class="aside">This is also why "Amazon shopping carts are AP" is a classic example. The Dynamo paper describes merging two divergent carts by taking the union of their items. The worst case is that a deleted item comes back. Annoying, but nobody loses money.</p>
+    </section>
+
+    <section id="databases">
+      <h2>Where real databases actually sit</h2>
+      <p>You'll see tables online that say "MongoDB: CP, Cassandra: AP, Redis: CP". They're mostly wrong, or right only under specific settings. Most databases are configurable, and some are honestly neither. Here's a more careful version.</p>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>System</th><th>Behaviour during a partition</th><th>Fair label</th></tr></thead>
+          <tbody>
+            <tr><td><b>etcd, ZooKeeper, Consul</b></td><td>Raft/Zab consensus. The majority side keeps serving; the minority refuses writes (and linearizable reads).</td><td><span class="pill pill-cp">CP</span></td></tr>
+            <tr><td><b>Google Spanner, CockroachDB</b></td><td>Consensus per data range. Minority replicas can't commit. Google calls Spanner "effectively CA" because its private network rarely partitions, but on paper it's CP.</td><td><span class="pill pill-cp">CP</span></td></tr>
+            <tr><td><b>Cassandra, ScyllaDB</b></td><td>Leaderless, tunable per query. <code>ONE</code> keeps answering on any side; <code>QUORUM</code> refuses on the minority side. Lightweight transactions (<code>IF NOT EXISTS</code>) use Paxos.</td><td><span class="pill pill-ap">AP</span> by default, tunable</td></tr>
+            <tr><td><b>DynamoDB</b></td><td>Eventually consistent reads by default; strongly consistent reads available within a region. Global tables replicate across regions asynchronously, with last-writer-wins by default.</td><td><span class="pill pill-ap">AP</span>-leaning, tunable</td></tr>
+            <tr><td><b>MongoDB (replica set)</b></td><td>One primary. A primary that loses its majority steps down. With <code>w: "majority"</code> writes and majority/linearizable reads it behaves CP. Reading from secondaries gives you stale data.</td><td><span class="pill pill-cp">CP</span> when configured for it</td></tr>
+            <tr><td><b>Redis (Sentinel / Cluster)</b></td><td>Asynchronous replication. A failover can lose writes that were already acknowledged. It isn't linearizable, and the minority side eventually stops accepting writes, so it isn't fully available either.</td><td><span class="pill pill-na">neither, strictly</span></td></tr>
+            <tr><td><b>PostgreSQL / MySQL, single node</b></td><td>Not a distributed system. CAP doesn't apply. Add async read replicas and those reads can be stale.</td><td><span class="pill pill-na">not applicable</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>The takeaway isn't to memorise this table. It's to ask the right follow-up when someone names a database: <em>with which read and write settings, and what happens to a write that was acknowledged just before the failover?</em></p>
+
+      <h3>Quorums: the dial between C and A</h3>
+      <p>Leaderless systems like Cassandra let you set the dial per request. With <code>N</code> replicas, a write waits for <code>W</code> acknowledgements and a read asks <code>R</code> replicas. If <code>R + W &gt; N</code>, every read set overlaps every write set in at least one replica, so the read sees the latest write.</p>
+
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 170" role="img" aria-labelledby="f4t">
+          <title id="f4t">Five replicas. A write reaches replicas 1, 2 and 3. A read asks replicas 3, 4 and 5. Replica 3 is in both, so the read sees the write.</title>
+          <rect x="60" y="40" width="560" height="44" rx="10" class="n-teal" opacity=".35"/>
+          <text x="66" y="30" class="t-teal">write set, W = 3</text>
+          <rect x="300" y="96" width="400" height="44" rx="10" class="n-amber" opacity=".35"/>
+          <text x="694" y="160" class="t-amber end">read set, R = 3</text>
+          <g>
+            <rect x="80" y="62" width="90" height="56" rx="8" class="n"/><text x="125" y="95" class="t-b mid">r1</text>
+            <rect x="200" y="62" width="90" height="56" rx="8" class="n"/><text x="245" y="95" class="t-b mid">r2</text>
+            <rect x="320" y="62" width="90" height="56" rx="8" class="n-green"/><text x="365" y="88" class="t-b mid">r3</text><text x="365" y="106" class="t-s mid">overlap</text>
+            <rect x="440" y="62" width="90" height="56" rx="8" class="n"/><text x="485" y="95" class="t-b mid">r4</text>
+            <rect x="560" y="62" width="90" height="56" rx="8" class="n"/><text x="605" y="95" class="t-b mid">r5</text>
+          </g>
+        </svg>
+        <figcaption><b>Figure 4.</b> N = 5, W = 3, R = 3. Any three write replicas and any three read replicas must share at least one, because 3 + 3 &gt; 5. Drop to W = 1, R = 1 and they can miss each other completely. That's faster and more available, and reads can be stale.</figcaption>
+      </figure>
+      <p>The catch is that the overlap only helps if the overlapping replica is reachable. During a partition, the minority side can't gather a quorum, so quorum requests there fail. That's CP behaviour, chosen per query.</p>
+    </section>
+
+    <section id="pacelc">
+      <h2>PACELC: what you're trading the other 99% of the time</h2>
+      <p>Partitions are rare. If CAP were the only trade-off, you'd pick "consistent" and accept a few bad minutes a year. The bigger cost shows up on ordinary days, and Daniel Abadi named it in 2010: <strong>if there's a Partition, choose A or C; Else, choose Latency or Consistency.</strong></p>
+      <p>Strong consistency across regions means waiting for another region to confirm on every write. Light in fibre covers about 200 km per millisecond, and Virginia to Frankfurt is about 6,500 km as the cable runs, with routing on top. A round trip is roughly 85 to 95 ms. Physics, not bad code.</p>
+
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 190" role="img" aria-labelledby="f5t">
+          <title id="f5t">Write latency for a user in Berlin. Local-only write: about 2 ms. Write that must be confirmed by Virginia: about 95 ms.</title>
+          <text x="20" y="44" class="t-b">Write to Frankfurt, replicate later</text>
+          <rect x="20" y="54" width="14" height="26" rx="3" class="f-green"/><text x="44" y="73" class="t">~2 ms, then async replication (EL: latency first)</text>
+          <text x="20" y="122" class="t-b">Write confirmed by a majority incl. Virginia</text>
+          <rect x="20" y="132" width="620" height="26" rx="3" class="f-amber"/><text x="650" y="151" class="t">~95 ms</text>
+          <text x="20" y="182" class="t-s">every single write, partition or not (EC: consistency first)</text>
+        </svg>
+        <figcaption><b>Figure 5.</b> Most "AP" choices in practice are really "EL" choices. Teams pick eventual consistency to avoid paying a transatlantic round trip on every like, not because they're worried about partitions.</figcaption>
+      </figure>
+
+      <p>Systems get PACELC labels too. Cassandra and DynamoDB are classically <strong>PA/EL</strong>: available during partitions, low-latency otherwise. Spanner and CockroachDB are <strong>PC/EC</strong>: they pay latency for consistency always. MongoDB with majority settings is usually described as PC/EC as well. Knowing the second half of the label tells you more about day-to-day behaviour than the first.</p>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">POST-INCIDENT ANALYSIS</span>
+          <h3>GitHub: 43 seconds of partition, 24 hours of degraded service</h3>
+          <span class="incident-date">21–22 Oct 2018</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Partition lasted</dt><dd>43 seconds</dd></div>
+          <div><dt>Degraded service</dt><dd>24 h 11 min</dd></div>
+          <div><dt>Root trigger</dt><dd>Network maintenance</dd></div>
+          <div><dt>Hard choice</dt><dd>Keep every write</dd></div>
+        </dl>
+        <div class="incident-body">
+          <ol class="timeline">
+            <li><time>22:52 UTC</time>Routine work replacing failing 100G optical equipment cuts connectivity between GitHub's US East Coast network hub and its primary East Coast data center.</li>
+            <li><time>+43 s</time>Connectivity returns. In those 43 seconds, Orchestrator, the tool that manages MySQL failover, decided the East Coast primaries were gone and promoted replicas on the West Coast to be the new primaries.</li>
+            <li><time>after</time>Now both coasts held writes the other didn't have: a few seconds of East Coast writes that never replicated west, plus new writes landing on the West Coast. Failing back would mean throwing one set away.</li>
+            <li><time>+24 h</time>GitHub chose data integrity. It ran degraded (slow, with webhooks and Pages builds queued) while it restored from backups, synchronised the replicas and reconciled the unreplicated writes by hand.</li>
+          </ol>
+          <p>This is CAP and PACELC in one night. The failover favoured availability of writes during the partition, which created divergent histories. Afterwards, applications in the East talked to primaries across the country, paying the latency cost on every query. And the decision not to discard any writes, the consistency choice, cost a day of availability.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> automatic failover across regions is itself a CAP decision. If the losing side might still have acknowledged writes, promoting the other side means you've chosen availability, whether or not anyone wrote that down.</p>
+        <p class="incident-src">Source: GitHub Engineering, "October 21 post-incident analysis", 30 Oct 2018.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="100" data-unit="ms">
+        <h3>How slow is a "consistent" like from Berlin?</h3>
+        <p>Crumb tries the strict option: every like goes through a leader in Virginia, which only confirms after Ohio has also stored it. A user in Berlin taps the heart. Roughly how long until the leader's confirmation arrives back in Berlin? Assume Berlin to Frankfurt is negligible, Frankfurt↔Virginia is a 90 ms round trip, and Virginia↔Ohio is a 12 ms round trip.</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">Frankfurt → Virginia (one way)      ≈ 45 ms
+Virginia → Ohio → Virginia (ack)     ≈ 12 ms
+Virginia → Frankfurt (one way)       ≈ 45 ms
+                                     ─────────
+                                     ≈ 102 ms, call it 100 ms</div>
+            <p>Add disk syncs and queueing and you're at 110 to 130 ms in practice. That's for a like. This is why nobody does it for likes: you'd pay the EC price on the least important data in the app. Crumb applies it only to seats and payments, where an extra 100 ms is nothing next to a double booking.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+
+      <details class="deep">
+        <summary>The ladder between "strong" and "eventual" <small>consistency models</small></summary>
+        <div class="deep-body">
+          <p>Linearizable and eventual are the two ends of a ladder, and most products need something in between:</p>
+          <ul>
+            <li><strong>Read-your-writes:</strong> after you post a comment, <em>you</em> always see it, even if others don't yet. Often enough for profile edits. Easy trick: route a user's reads to the leader for a few seconds after they write.</li>
+            <li><strong>Monotonic reads:</strong> you never see time go backwards. Without it, refreshing could show 412 likes, then 409. Pin each user to one replica.</li>
+            <li><strong>Causal consistency:</strong> if a reply depends on a comment, nobody sees the reply without the comment. Achievable even during partitions, which makes it one of the strongest models an AP system can offer.</li>
+          </ul>
+          <p>When an interviewer asks "do you need strong consistency here?", the best answers usually name one of these instead of jumping to linearizability.</p>
+        </div>
+      </details>
+
+      <details class="deep">
+        <summary>Why a slow node and a partition look identical <small>failure detection</small></summary>
+        <div class="deep-body">
+          <p>A node can't tell "the other side crashed" from "the other side is slow" from "the network dropped my messages". All it sees is silence. Every distributed system picks a timeout and treats silence longer than that as failure.</p>
+          <p>Set the timeout short and you'll declare healthy-but-slow nodes dead, which triggers needless failovers. That's roughly what happened to GitHub. Set it long and real failures take longer to notice. There's no setting that's right for every case, which is why <a href="6-fault-tolerance.html">the fault tolerance lesson</a> spends a whole simulator on it.</p>
+        </div>
+      </details>
+
+      <details class="deep">
+        <summary>Merging after the partition heals <small>LWW, vector clocks, CRDTs</small></summary>
+        <div class="deep-body">
+          <p>AP systems accept conflicting writes and fix them later. There are three common ways to fix them:</p>
+          <ul>
+            <li><strong>Last-write-wins (LWW):</strong> keep the value with the newest timestamp and drop the other. Simple, and silently loses data. Clock skew between machines makes "newest" unreliable too. Cassandra and DynamoDB global tables use LWW by default.</li>
+            <li><strong>Version vectors:</strong> track which replica saw which updates, so the system can tell "B came after A" apart from "A and B happened independently". Concurrent versions are kept and handed to the application to resolve, like Dynamo's shopping carts.</li>
+            <li><strong>CRDTs:</strong> data types whose merge is mathematically guaranteed to converge: grow-only counters, sets with add/remove tags, collaborative text. A like counter is a textbook G-counter: each region counts its own increments, and the total is the sum.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="deep">
+        <summary>How Raft decides which side keeps working <small>majority quorums</small></summary>
+        <div class="deep-body">
+          <p>Raft elects one leader per <em>term</em>. To become leader, a node needs votes from a majority of the cluster, and to commit a write the leader needs a majority to store it. Two majorities of the same cluster always overlap, so two leaders can never both commit in the same term. During a partition, at most one side can contain a majority. That side elects or keeps a leader. The other side keeps holding elections it can never win.</p>
+          <p>This is why clusters use odd sizes. With 4 nodes split 2–2, neither side has a majority and everything stops. With 5 nodes, any split leaves one side with at least 3.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: two consistency levels, one app</h2>
+      <p>Here's how Crumb's fix looks with Cassandra's Python driver. Same cluster, same session, two very different promises.</p>
+<pre class="code" data-lang="python">from cassandra import ConsistencyLevel, Unavailable
+from cassandra.cluster import Cluster
+from cassandra.query import SimpleStatement
+
+session = Cluster(["10.0.1.10", "10.0.2.10"]).connect("crumb")
+
+def like_recipe(recipe_id):
+    # A late or briefly-missing like hurts nobody.
+    # ONE: the first replica to answer is enough, on either side of a partition.
+    stmt = SimpleStatement(
+        "UPDATE recipe_likes SET likes = likes + 1 WHERE recipe_id = %s",
+        consistency_level=ConsistencyLevel.ONE,
+    )
+    session.execute(stmt, (recipe_id,))
+
+def book_seat(class_id, seat, user_id):
+    # Two people must never own one seat. IF NOT EXISTS is a lightweight
+    # transaction: Paxos across a majority of ALL replicas (SERIAL, not
+    # LOCAL_SERIAL), so an isolated Frankfurt can't say yes on its own.
+    stmt = SimpleStatement(
+        "INSERT INTO seats (class_id, seat, user_id) VALUES (%s, %s, %s) IF NOT EXISTS",
+        consistency_level=ConsistencyLevel.QUORUM,
+        serial_consistency_level=ConsistencyLevel.SERIAL,
+    )
+    try:
+        result = session.execute(stmt, (class_id, seat, user_id))
+    except Unavailable:
+        # The CP choice, made visible to the user instead of hidden.
+        raise BookingPaused("Bookings are paused for a moment. Your seat isn't lost.")
+    if not result.was_applied:
+        raise SeatTaken(seat)</pre>
+      <p>The interesting line is the <code>except Unavailable</code>. Choosing CP doesn't just mean picking a consistency level. It means designing what the user sees when the system refuses: a clear message and a retry, not a spinner or a 500 error.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <p>CAP comes up in almost every system design interview that has more than one data center. Interviewers aren't checking whether you can define it. They're checking whether you apply it at the right level of detail.</p>
+      <div class="grid-2">
+        <div class="panel" data-tone="green">
+          <h4>Sounds strong</h4>
+          <ul>
+            <li>"Likes can be eventually consistent, we'll merge counters. Checkout needs a single leader, and during a partition the minority side rejects orders."</li>
+            <li>"Most of the time the real trade-off is latency. A synchronous cross-region write adds about 90 ms."</li>
+            <li>"Which consistency do users actually need here? Read-your-writes is probably enough for profiles."</li>
+          </ul>
+        </div>
+        <div class="panel" data-tone="red">
+          <h4>Raises flags</h4>
+          <ul>
+            <li>"I'll choose CA." There's no such option for a distributed system.</li>
+            <li>"We'll use MongoDB because it's CP," with no read or write settings named.</li>
+            <li>One consistency choice for the whole system, when different data has different costs.</li>
+            <li>Mixing up the C in CAP with the C in ACID.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">Crumb runs a CP seat database on three replicas: Virginia, Ohio and Frankfurt. Frankfurt is cut off. A Berlin user tries to book a seat. What should happen?</p>
+          <div class="q-options">
+            <button data-why="That's AP behaviour, and it's exactly how seat 12 got sold twice.">Frankfurt books it locally and syncs when the cable is repaired.</button>
+            <button data-why="Frankfurt holds only 1 of 3 replicas, so it can't form a majority. In CP it refuses or waits rather than risk a conflicting booking.">Frankfurt refuses (or waits), because it can't reach a majority of replicas.</button>
+            <button data-why="Virginia and Ohio are 2 of 3, a majority. They keep serving. CP doesn't mean the whole system stops.">Every region stops taking bookings until the partition heals.</button>
+            <button data-why="Databases don't switch to a 'CA mode'. During a partition, CA isn't available to switch to.">The database switches itself to CA mode for the duration.</button>
+          </div>
+        </div><!-- /q -->
+
+        <div class="q" data-answer="2">
+          <p class="q-text">A teammate says: "Our single PostgreSQL server is a CA system." What's the most accurate reply?</p>
+          <div class="q-options">
+            <button data-why="This is the common myth. The label implies a choice was made about partitions, but there's no network between nodes to partition.">Right. One node can't be partitioned, so it gets both C and A.</button>
+            <button data-why="Single-node Postgres gives you linearizable reads and writes. Its weakness is that if it dies, everything is unavailable.">Wrong. Postgres is AP because it uses MVCC.</button>
+            <button data-why="Exactly. CAP describes how a distributed system behaves when nodes can't talk. One machine is just available or not. Add async replicas and replica reads can be stale.">CAP doesn't really apply. It's one machine, and if it's down, it's simply down.</button>
+            <button data-why="Synchronous commit is about durability on one machine, not a CAP property.">It's CP, because it uses synchronous commit.</button>
+          </div>
+        </div><!-- /q -->
+
+        <div class="q" data-answer="0">
+          <p class="q-text">A Cassandra table has N = 3 replicas. Writes use W = 1 and reads use R = 1. What do you get?</p>
+          <div class="q-options">
+            <button data-why="R + W = 2, which isn't greater than N = 3, so a read can hit a replica the write never reached. Fast and very available, and reads can be stale.">Fast, highly available, and reads may be stale.</button>
+            <button data-why="Strong reads need R + W > N. Here R + W = 2 ≤ 3.">Strongly consistent reads, as long as no node is down.</button>
+            <button data-why="W = 1 is the most available write setting there is: any single replica can accept it.">Writes fail whenever any one replica is down.</button>
+            <button data-why="Cassandra allows any combination. It's your job to know what the combination means.">It's rejected; Cassandra requires QUORUM.</button>
+          </div>
+        </div><!-- /q -->
+
+        <div class="q" data-answer="3">
+          <p class="q-text">Which of these is the best fit for an AP, eventually consistent design?</p>
+          <div class="q-options">
+            <button data-why="Unique names are a scarce resource. If two regions both accept the same name, someone loses an account.">Choosing a unique username at signup.</button>
+            <button data-why="With one item left, two regions can both sell it. That's a classic CP case.">Decrementing stock when only one item is left.</button>
+            <button data-why="Money can't be merged after the fact. Double charges are exactly what CP avoids.">Charging a card for a cook-along ticket.</button>
+            <button data-why="Counts merge cleanly (add the per-region increments) and a stale number for a few seconds costs nothing.">The "1,204 people are cooking along" live counter.</button>
+          </div>
+        </div><!-- /q -->
+
+        <div class="q" data-answer="1">
+          <p class="q-text">There's no partition. The network is fine. Why might Crumb still choose eventual consistency for likes?</p>
+          <div class="q-options">
+            <button data-why="Partitions are the CAP half. The question says there isn't one.">Because a partition might start at any moment.</button>
+            <button data-why="This is the ELC half of PACELC. Waiting for Virginia on every write from Berlin adds about 90 ms, for data that doesn't need it.">Latency: strong consistency means a cross-region round trip on every write.</button>
+            <button data-why="Both approaches store the same data. The difference is when replicas agree, not how much is stored.">Eventual consistency uses less disk space.</button>
+            <button data-why="Strong consistency doesn't require SQL. Spanner and etcd aren't relational in the usual sense, for example.">Strong consistency needs a relational database.</button>
+          </div>
+        </div><!-- /q -->
+
+        <div class="q" data-answer="2">
+          <p class="q-text">In GitHub's October 2018 incident, why did a 43-second partition turn into 24 hours of degraded service?</p>
+          <div class="q-options">
+            <button data-why="The network was restored after 43 seconds. The long tail came from the data, not the cable.">The fibre took 24 hours to repair.</button>
+            <button data-why="Backups existed and were used. The issue was reconciling writes that existed on only one side.">GitHub had no backups and had to rebuild from scratch.</button>
+            <button data-why="Failover promoted West Coast primaries, so both coasts held writes the other lacked. GitHub refused to discard either set, and reconciling took a day.">Automatic failover created two diverged histories, and GitHub chose not to discard either set of writes.</button>
+            <button data-why="The incident was a MySQL topology problem caused by failover, not a theorem forcing downtime.">CAP forbids a CP system from recovering in under a day.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>One app, two kinds of truth</h2>
+        <ul>
+          <li>Likes, comments and watch history stay multi-region and eventually consistent. Likes became per-region counters that sum on read, so a partition can't lose one.</li>
+          <li>Seats, payments and usernames moved to a single-leader store in Virginia, with a majority quorum including Ohio. Frankfurt forwards those writes across the Atlantic and pays the 100 ms.</li>
+          <li>During a partition, the Berlin booking page shows "Bookings are paused for a moment. Your seat isn't lost." instead of selling seats it can't promise.</li>
+          <li>Ticket #2291 got two refunds and a free class. The neighbours now cook together.</li>
+        </ul>
+        <p class="next-hook">Europe is growing, and the cache tier needs a fourth node. Moazzam adds it on a Tuesday afternoon. By 16:05, the database is at 100% CPU and nothing has changed except one server joining a cluster.</p>
+      </div>
+
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="6-fault-tolerance.html"><span>Previous lesson</span><b>Fault tolerance</b></a>
+        <a class="next" href="../databases/1-consistent-hashing.html"><span>Next lesson</span><b>Consistent hashing</b></a>
+      </nav>
+    </section>
+  </main>
 </div>
 
-<!-- SECTION 1: DEFINITIONS -->
-<section id="definitions">
-  <div class="container">
-    <p class="section-label">The Three Pillars</p>
-    <h2>1. What does CAP stand for?</h2>
-    <p>The CAP theorem states that any distributed data store can only provide two of the following three guarantees simultaneously:</p>
-
-    <div class="cap-grid">
-      <div class="cap-card cap-c">
-        <div class="cap-card-title">&#128274; Consistency (C)</div>
-        <p>Every read receives the most recent write, or an error. If User A updates their bank balance from $10 to $0, User B checking the account from another country one millisecond later <strong>must</strong> see $0. No stale data is allowed.</p>
-      </div>
-      <div class="cap-card cap-a">
-        <div class="cap-card-title">&#9989; Availability (A)</div>
-        <p>Every request receives a non-error response. If the system is running, it <strong>will</strong> answer you. It promises not to crash or time out, even if the data it gives you happens to be slightly out of date.</p>
-      </div>
-      <div class="cap-card cap-p">
-        <div class="cap-card-title">&#128268; Partition Tolerance (P)</div>
-        <p>The system continues to operate despite an arbitrary number of messages being dropped (or delayed) by the network between nodes. In other words, if a cable is cut between your servers, the system as a whole doesn't completely die.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 2: THE LIE OF CA -->
-<section id="partition">
-  <div class="container">
-    <p class="section-label">A Hard Pill to Swallow</p>
-    <h2>2. Why "CA" is a Lie</h2>
-    <p>Many beginners think, "Okay, I'll pick Consistency and Availability (CA) and just ignore Partition Tolerance."</p>
-    
-    <div class="callout warning">
-      <span class="callout-icon">&#9888;&#65039;</span>
-      <div>
-        <strong>You cannot opt-out of Partition Tolerance on the Internet.</strong> <br><br>
-        Networks fail. Cables get cut by backhoes. Switches blow out. AWS regions go down. Because "P" (network failure) is a physical inevitability governed by the universe, you <em>must</em> support it. Therefore, the CAP theorem is not really picking 2 out of 3. It is deciding what to do <em>when</em> a partition happens: Do you sacrifice <strong>C</strong> or <strong>A</strong>?
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 3: THE DILEMMA -->
-<section id="dilemma">
-  <div class="container">
-    <p class="section-label">The Split Brain Problem</p>
-    <h2>3. The Dilemma: CP vs AP</h2>
-    <p>Imagine a distributed database with a <strong>USA Server</strong> and a <strong>Europe Server</strong>. They continuously replicate data to stay perfectly in sync[cite: 12].</p>
-    <p>Suddenly, the trans-Atlantic fiber optic cable is severed[cite: 12]. The network fails between them. They can no longer replicate[cite: 12]. Now, User A writes new data to the USA Server[cite: 12].</p>
-    <p>A millisecond later, User B tries to read that data from the Europe Server[cite: 12]. Because the servers cannot talk, the Europe Server is stuck with old data. You, the architect, must make a choice[cite: 12]:</p>
-
-    <ul style="padding-left: 20px; margin-top: 16px;">
-      <li><strong>Choice A (Consistency / CP Mode):</strong> STOP serving data[cite: 12]. The Europe Server returns an error to User B (sacrificing Availability) to guarantee that User B never sees the wrong (stale) data. Used for banking.</li>
-      <li><strong>Choice B (Availability / AP Mode):</strong> Risk wrong data[cite: 12]. The Europe Server returns the stale data it currently has (sacrificing Consistency) to ensure User B gets <em>some</em> response. Used for social media likes.</li>
-    </ul>
-  </div>
-</section>
-
-<!-- SECTION 4: SIMULATOR -->
-<section id="simulator">
-  <div class="container">
-    <p class="section-label">Interactive Architecture</p>
-    <h2>4. The Trans-Atlantic Simulator</h2>
-    <p>Step into the shoes of a distributed systems engineer. Cut the network cable between the USA and Europe servers, write some data, and see how the system behaves based on your CAP configuration[cite: 12].</p>
-
-    <div class="sim-container">
-      <div class="sim-header">
-        <button class="btn btn-danger" id="btn-cut" onclick="toggleNetwork()">&#9988; Cut Network Cable (Trigger Partition)</button>
-        
-        <div class="toggle-group" id="mode-toggle">
-          <button class="toggle-btn active" onclick="setMode('AP')">AP Mode (Favor Availability)</button>
-          <button class="toggle-btn" onclick="setMode('CP')">CP Mode (Favor Consistency)</button>
-        </div>
-      </div>
-
-      <div class="net-canvas">
-        <div class="server-node" id="usa-node">
-          <div class="user-node" id="user-a">User A (Writes)</div>
-          <div class="server-title">USA Server</div>
-          <div class="server-data" id="usa-data">V1</div>
-        </div>
-        
-        <div class="link-line" id="net-link">
-          <div class="cut-icon" id="net-cut-icon">&#10060;</div>
-        </div>
-
-        <div class="server-node" id="eu-node">
-          <div class="user-node" id="user-b">User B (Reads)</div>
-          <div class="server-title">Europe Server</div>
-          <div class="server-data" id="eu-data">V1</div>
-        </div>
-      </div>
-
-      <div class="action-panel">
-        <button class="btn btn-secondary" onclick="writeToUSA()">1. User A Writes to USA Server</button>
-        <button class="btn btn-secondary" onclick="readFromEU()">2. User B Reads from Europe Server</button>
-      </div>
-
-      <div class="sim-log" id="sim-log">
-        <div class="log-read">System Initialized. USA and EU servers are in sync at [V1].</div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 5: DATABASES -->
-<section id="databases">
-  <div class="container">
-    <p class="section-label">Technology Choices</p>
-    <h2>5. Real-World Database Classification</h2>
-    <p>When you choose a database, you are implicitly choosing a side in the CAP theorem.</p>
-
-    <table style="width: 100%; border-collapse: collapse; margin: 24px 0; text-align: left;">
-      <tr style="background: var(--bg-secondary); border-bottom: 2px solid var(--border);">
-        <th style="padding: 12px; font-weight: 700;">CAP Focus</th>
-        <th style="padding: 12px; font-weight: 700;">Databases</th>
-        <th style="padding: 12px; font-weight: 700;">Use Case</th>
-      </tr>
-      <tr style="border-bottom: 1px solid var(--border);">
-        <td style="padding: 12px; font-weight: 600; color: #2563eb;">CP (Consistency)</td>
-        <td style="padding: 12px;">MongoDB, Redis, HBase</td>
-        <td style="padding: 12px;">Financial ledgers, inventory checkout. (Will block reads if nodes can't reach consensus).</td>
-      </tr>
-      <tr style="border-bottom: 1px solid var(--border);">
-        <td style="padding: 12px; font-weight: 600; color: #16a34a;">AP (Availability)</td>
-        <td style="padding: 12px;">Cassandra, DynamoDB, CouchDB</td>
-        <td style="padding: 12px;">Social media feeds, telemetry data. (Will return stale data rather than returning a 500 Error).</td>
-      </tr>
-      <tr>
-        <td style="padding: 12px; font-weight: 600; color: var(--text-muted);">CA (Illusion)</td>
-        <td style="padding: 12px;">PostgreSQL, MySQL (Single Node)</td>
-        <td style="padding: 12px;">Monolithic apps. If the single node goes down, the entire system dies (No Partition Tolerance).</td>
-      </tr>
-    </table>
-  </div>
-</section>
-
-<!-- SECTION 6: CODE -->
-<section id="code">
-  <div class="container">
-    <p class="section-label">Show Me The Code</p>
-    <h2>6. Python Code: Handling CP vs AP</h2>
-    <p>Here is what handling a network partition looks like in application code depending on your database's CAP guarantees.</p>
-
-    <div class="code-block">
-      <div class="code-header"><span class="code-lang">Python</span></div>
-      <pre class="code-content">
-<span class="tok-kw">import</span> requests
-
-<span class="tok-kw">def</span> <span class="tok-fn">read_bank_balance_cp</span>(user_id):
-    <span class="tok-cmt"># CP System (e.g., MongoDB strict read preference)</span>
-    <span class="tok-cmt"># If the network is partitioned, it refuses to serve stale data.</span>
-    <span class="tok-kw">try</span>:
-        response = db_client.<span class="tok-fn">read</span>(f"/balance/{user_id}", timeout=<span class="tok-num">2</span>)
-        <span class="tok-kw">return</span> response.data
-    <span class="tok-kw">except</span> NetworkPartitionError:
-        <span class="tok-cmt"># We MUST show an error to the user rather than the wrong balance</span>
-        <span class="tok-kw">raise</span> SystemUnavailableException(<span class="tok-str">"Bank is currently offline for maintenance."</span>)
-
-
-<span class="tok-kw">def</span> <span class="tok-fn">read_instagram_feed_ap</span>(user_id):
-    <span class="tok-cmt"># AP System (e.g., Cassandra with Quorum level ONE)</span>
-    <span class="tok-cmt"># If the network is partitioned, it serves whatever old data it has locally.</span>
-    <span class="tok-kw">try</span>:
-        response = db_client.<span class="tok-fn">read</span>(f"/feed/{user_id}", timeout=<span class="tok-num">2</span>)
-        <span class="tok-kw">return</span> response.data
-    <span class="tok-kw">except</span> NetworkPartitionError:
-        <span class="tok-cmt"># Fallback: Read from the local stale cache so the user sees SOMETHING</span>
-        stale_feed = local_cache.<span class="tok-fn">get_stale</span>(f"/feed/{user_id}")
-        <span class="tok-fn">print</span>(<span class="tok-str">"Warning: Returning stale data due to network partition."</span>)
-        <span class="tok-kw">return</span> stale_feed</pre>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 7: QUIZ -->
-<section id="quiz">
-  <div class="container">
-    <p class="section-label">Knowledge Verification</p>
-    <h2>7. Quiz Time &#129514;</h2>
-
-    <div class="quiz-progress">
-      <span id="quiz-score-text" style="font-weight:700;">0 / 3</span>
-      <div class="progress-bar-wrap"><div class="progress-bar" id="quiz-progress-bar" style="width:0%"></div></div>
-    </div>
-
-    <div class="quiz">
-      <div class="quiz-question">
-        <div class="quiz-q-text">1. Why is a "CA" (Consistent and Available) distributed database impossible on the internet?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,1)"><span class="opt-letter">A</span> Because AWS does not support it.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,1)"><span class="opt-letter">B</span> Because network partitions (P) are a physical inevitability. When cables break, you are forced to choose between C or A.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,1)"><span class="opt-letter">C</span> Because relational SQL is too slow.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-1">
-          &#10003; <strong>Physical laws.</strong> You cannot prevent network failures. Since 'P' will eventually happen, the only real architectural choice is how your system behaves during that failure (CP vs AP).
-        </div>
-      </div>
-
-      <div class="quiz-question">
-        <div class="quiz-q-text">2. According to the CAP dilemma, if a network fails between two servers, what happens if you choose Consistency (CP)?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,true,2)"><span class="opt-letter">A</span> You STOP serving data (throw an error) to ensure no user ever reads wrong/stale data.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,2)"><span class="opt-letter">B</span> You risk serving wrong data to keep the system online.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,2)"><span class="opt-letter">C</span> The network magically heals itself.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-2">
-          &#10003; <strong>Stop serving data.</strong> In a CP system, if a node cannot verify it has the latest data, it will refuse to answer the read request[cite: 12].
-        </div>
-      </div>
-
-      <div class="quiz-question">
-        <div class="quiz-q-text">3. Which of the following applications should absolutely be built on an AP (Available and Partition Tolerant) system?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,3)"><span class="opt-letter">A</span> A cryptocurrency trading exchange.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,3)"><span class="opt-letter">B</span> An airline ticketing system ensuring seats aren't double-booked.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,3)"><span class="opt-letter">C</span> A YouTube video comment section.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-3">
-          &#10003; <strong>YouTube Comments.</strong> It doesn't matter if someone sees a comment 5 seconds later than someone else (stale data). It matters much more that the app doesn't crash (Availability).
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<footer class="page-footer">
-  <div class="container">
-    <div class="footer-nav">
-      <a href="5-Fault-Tolerance.html">&#8592; Fault Tolerance</a>
-      <a href="#">ACID vs BASE &#8594;</a>
-    </div>
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
   </div>
 </footer>
 
+<script src="../assets/course.js"></script>
 <script>
-// --- Simulator Logic ---
-let isNetworkCut = false;
-let currentMode = 'AP';
-let versionCounter = 1;
-let usaDataVal = "V1";
-let euDataVal = "V1";
+(function () {
+  const { $, $$, log, challenge, seg, reduceMotion } = window.Course;
+  const sim = $('#capsim');
+  const logEl = $('#cap-log');
+  const START = 412;
+  let s;
 
-function logMsg(msg, type='info') {
-  const log = document.getElementById('sim-log');
-  const el = document.createElement('div');
-  el.className = `log-${type}`;
-  el.textContent = `> ${msg}`;
-  log.appendChild(el);
-  log.scrollTop = log.scrollHeight;
-}
-
-function setMode(mode) {
-  currentMode = mode;
-  const btns = document.getElementById('mode-toggle').children;
-  btns[0].classList.toggle('active', mode === 'AP');
-  btns[1].classList.toggle('active', mode === 'CP');
-  logMsg(`System configured to ${mode} mode.`);
-}
-
-function toggleNetwork() {
-  isNetworkCut = !isNetworkCut;
-  const link = document.getElementById('net-link');
-  const btn = document.getElementById('btn-cut');
-  
-  if (isNetworkCut) {
-    link.classList.add('broken');
-    btn.innerHTML = "&#128279; Repair Network Cable";
-    btn.classList.replace('btn-danger', 'btn-success');
-    btn.style.background = 'var(--success)';
-    logMsg("CRITICAL: Network Partition created! USA and EU cannot replicate.", "err");
-  } else {
-    link.classList.remove('broken');
-    btn.innerHTML = "&#9988; Cut Network Cable (Trigger Partition)";
-    btn.style.background = 'var(--danger)';
-    
-    // Auto-heal data
-    euDataVal = usaDataVal;
-    document.getElementById('eu-data').textContent = euDataVal;
-    logMsg("Network Repaired. EU Server successfully replicated data from USA.", "read");
+  function reset() {
+    s = {
+      cut: false, mode: s ? s.mode : 'AP', stale: 0, refused: 0,
+      // per-region like increments (a G-counter), and seat owner + write time
+      inc: { va: 0, oh: 0, fra: 0 },
+      view: { va: { va: 0, oh: 0, fra: 0 }, oh: { va: 0, oh: 0, fra: 0 }, fra: { va: 0, oh: 0, fra: 0 } },
+      seat: { va: null, oh: null, fra: null },
+      booked: new Set(), tick: 0
+    };
+    render();
   }
-}
 
-function writeToUSA() {
-  versionCounter++;
-  usaDataVal = `V${versionCounter}`;
-  document.getElementById('usa-data').textContent = usaDataVal;
-  
-  if (!isNetworkCut) {
-    // Replicate instantly
-    euDataVal = usaDataVal;
-    document.getElementById('eu-data').textContent = euDataVal;
-    logMsg(`User A wrote [${usaDataVal}] to USA. Replicated to EU successfully.`, "write");
-  } else {
-    logMsg(`User A wrote [${usaDataVal}] to USA. REPLICATION FAILED! (Network is cut)`, "warn");
-  }
-}
+  const likes = r => START + s.view[r].va + s.view[r].oh + s.view[r].fra;
+  const reachable = (a, b) => !(s.cut && (a === 'fra') !== (b === 'fra'));
+  const side = r => ['va', 'oh', 'fra'].filter(x => reachable(r, x));
+  const hasMajority = r => side(r).length >= 2;
 
-function readFromEU() {
-  if (!isNetworkCut) {
-    logMsg(`User B read [${euDataVal}] from EU. Data is consistent.`, "read");
-  } else {
-    if (currentMode === 'CP') {
-      logMsg(`User B read failed: "ERROR 503: STOP serving data (Consistency enforced)."`, "err");
-    } else {
-      logMsg(`User B read [${euDataVal}] from EU. Warning: Risked wrong data (Availability enforced. Expected: ${usaDataVal}).`, "warn");
+  function render() {
+    for (const r of ['va', 'oh', 'fra']) {
+      $('#lk-' + r).textContent = likes(r);
+      $('#st-' + r).textContent = s.seat[r] ? s.seat[r].who : 'free';
+      const g = $('#nd-' + r);
+      const refusing = s.cut && s.mode === 'CP' && !hasMajority(r);
+      g.classList.toggle('refusing', refusing);
+      g.classList.toggle('majority', s.cut && s.mode === 'CP' && hasMajority(r));
+      $('#bd-' + r).textContent = !s.cut ? 'synced' : s.mode === 'CP' ? (refusing ? 'refusing' : 'majority') : 'isolated';
     }
+    sim.classList.toggle('is-cut', s.cut);
+    $('#cap-cut').textContent = s.cut ? 'Repair the cable' : 'Cut the transatlantic cable';
+    $('#ro-stale').textContent = s.stale;
+    $('#ro-refused').textContent = s.refused;
+    const owners = s.booked.size;
+    const ro = $('#ro-owners');
+    ro.textContent = owners;
+    ro.className = owners > 1 ? 'bad' : owners === 1 ? 'good' : '';
+    $('#ro-mode').textContent = s.mode;
   }
-}
 
-// --- Quiz Logic ---
-let quizScore = 0, questionsAnswered = 0;
-function checkAnswer(btn, isCorrect, qNum) {
-  const q = btn.closest('.quiz-question');
-  if (q.querySelector('.correct')) return;
-  questionsAnswered++;
-  q.querySelectorAll('.quiz-option').forEach(o => o.disabled = true);
-  if (isCorrect) { btn.classList.add('correct'); quizScore++; } 
-  else {
-    btn.classList.add('wrong');
-    q.querySelectorAll('.quiz-option').forEach(o => {
-      if (o.getAttribute('onclick') && o.getAttribute('onclick').includes('true')) o.classList.add('correct');
+  function pulse(from) {
+    if (reduceMotion || s.cut) return;
+    ['#cable-va', '#cable-oh'].forEach((p, i) => {
+      const path = $(p), dot = $(i ? '#pk2' : '#pk1'), len = path.getTotalLength();
+      const t0 = performance.now(), dur = 650;
+      const frame = now => {
+        let k = Math.min(1, (now - t0) / dur);
+        if (from === 'fra') k = 1 - k;
+        const pt = path.getPointAtLength(len * k);
+        dot.setAttribute('cx', pt.x); dot.setAttribute('cy', pt.y);
+        dot.style.opacity = (now - t0) < dur ? 1 : 0;
+        if (now - t0 < dur) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
     });
   }
-  document.getElementById('exp-' + qNum).classList.add('show', isCorrect ? 'correct-exp' : 'wrong-exp');
-  document.getElementById('quiz-score-text').textContent = quizScore + ' / 3';
-  document.getElementById('quiz-progress-bar').style.width = (questionsAnswered / 3 * 100) + '%';
-}
+
+  function replicate(origin) {
+    for (const r of side(origin)) {
+      s.view[r][origin] = s.inc[origin];
+      if (s.seat[origin]) s.seat[r] = s.seat[origin];
+    }
+  }
+
+  function act(kind) {
+    const region = kind.endsWith('fra') ? 'fra' : 'va';
+    const who = region === 'fra' ? 'Berlin' : 'Boston';
+    const blocked = s.cut && s.mode === 'CP' && !hasMajority(region);
+
+    if (kind.startsWith('read')) {
+      if (blocked) { s.refused++; log(logEl, 'Frankfurt can\'t confirm it has the latest data. Read refused (CP).', 'bad'); render(); return; }
+      const behind = likes('va') - likes('fra');
+      if (behind > 0) {
+        s.stale++;
+        log(logEl, `Berlin sees ${likes('fra')} likes. Virginia has ${likes('va')}. That's a stale read, served happily.`, 'warn');
+        challenge($('#ch-1'), true);
+      } else log(logEl, `Berlin sees ${likes('fra')} likes, the same as everyone else.`, 'ok');
+      render(); return;
+    }
+
+    if (blocked) {
+      s.refused++;
+      log(logEl, `${who}: "${kind.startsWith('book') ? 'Bookings are paused for a moment.' : 'Couldn\'t save your like, retrying.'}" Frankfurt has 1 of 3 replicas, no majority.`, 'bad');
+      if (kind === 'book-fra') { s.fraRefused = true; checkCh3(); if (!s.vaOk) log(logEl, 'Now try booking from Boston: the majority side should still say yes.', 'info'); }
+      render(); return;
+    }
+
+    if (kind.startsWith('like')) {
+      s.inc[region]++;
+      s.view[region][region] = s.inc[region];
+      replicate(region);
+      log(logEl, `${who} liked the recipe. ${s.cut ? `Stored in ${region === 'fra' ? 'Frankfurt only' : 'Virginia and Ohio only'}.` : 'Replicated to all three regions.'}`, s.cut ? 'warn' : 'ok');
+      pulse(region);
+    }
+
+    if (kind.startsWith('book')) {
+      const local = s.seat[region];
+      if (local) {
+        log(logEl, `${who} tried seat 12: "Sorry, it's taken by the ${local.who} buyer."`, 'info');
+        if (s.cut && s.mode === 'CP' && region === 'va') { s.vaOk = true; checkCh3(); }
+        render(); return;
+      }
+      s.seat[region] = { who, t: ++s.tick };
+      replicate(region);
+      s.booked.add(who);
+      log(logEl, `${who} booked seat 12. Confirmation email sent.`, 'ok');
+      if (s.booked.size > 1) {
+        log(logEl, 'Two buyers, one seat. Neither region knows yet.', 'bad');
+        challenge($('#ch-2'), true);
+      }
+      if (s.cut && s.mode === 'CP' && region === 'va') { s.vaOk = true; checkCh3(); log(logEl, 'Virginia + Ohio are 2 of 3 replicas, a majority, so Boston\'s booking went through.', 'info'); }
+      pulse(region);
+    }
+    render();
+  }
+
+  function checkCh3() { if (s.fraRefused && s.vaOk) challenge($('#ch-3'), true); }
+
+  function toggleCut() {
+    if (!s.cut) {
+      s.cut = true; s.fraRefused = false; s.vaOk = false;
+      log(logEl, 'Cable cut. Frankfurt can reach its users but not Virginia or Ohio.', 'bad');
+    } else {
+      s.cut = false;
+      // Heal: likes merge (sum of per-region counters). Seat: last-write-wins.
+      for (const r of ['va', 'oh', 'fra']) s.view[r] = { ...s.inc };
+      const a = s.seat.va, b = s.seat.fra;
+      if (a && b && a.who !== b.who) {
+        const winner = a.t > b.t ? a : b, loser = winner === a ? b : a;
+        for (const r of ['va', 'oh', 'fra']) s.seat[r] = winner;
+        s.booked = new Set([winner.who]);
+        log(logEl, `Cable repaired. Likes merged cleanly to ${likes('va')}. Seat 12: last-write-wins kept the ${winner.who} buyer. The ${loser.who} buyer's booking silently vanished, and the confirmation email is still in their inbox.`, 'bad');
+      } else {
+        const w = a || b;
+        for (const r of ['va', 'oh', 'fra']) s.seat[r] = w;
+        log(logEl, `Cable repaired. Regions exchanged what they missed. Likes: ${likes('va')} everywhere.`, 'ok');
+      }
+      pulse('va');
+    }
+    render();
+  }
+
+  seg($('#cap-mode'), v => { s.mode = v; log(logEl, v === 'CP' ? 'CP mode: a region only answers if it can reach a majority (2 of 3).' : 'AP mode: every region answers from its own copy, always.', 'info'); render(); });
+  $('#cap-cut').addEventListener('click', toggleCut);
+  $('#cap-reset').addEventListener('click', () => { reset(); ['#ch-1', '#ch-2', '#ch-3'].forEach(c => challenge($(c), false)); log(logEl, 'Reset. All regions in sync.', 'info'); });
+  $$('[data-act]', sim).forEach(b => b.addEventListener('click', () => act(b.dataset.act)));
+  reset();
+})();
 </script>
 </body>
 </html>

@@ -52,6 +52,8 @@
       window.addEventListener('scroll', update, { passive: true });
       update();
     }
+    const outlineDetails = $('.outline details');
+    if (outlineDetails && window.matchMedia('(max-width: 980px)').matches) outlineDetails.open = false;
     const links = $$('.outline a[href^="#"]');
     if (!links.length || !('IntersectionObserver' in window)) return;
     const byId = new Map(links.map(a => [a.getAttribute('href').slice(1), a]));

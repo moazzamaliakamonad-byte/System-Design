@@ -1,104 +1,81 @@
-﻿# 🏗️ System Design — Visual & Interactive Notes
+﻿# System Design Notes
 
-> **Learn System Design the way it should be taught — with visuals, simulations, and zero boring walls of text.**
+Learn system design by following one app as it grows up and keeps breaking.
 
-This is a public collection of **interactive HTML notes** on System Design concepts. Each page is a self-contained, fully offline learning experience built with plain HTML, CSS, and vanilla JS — no frameworks, no nonsense.
+**[Read it online →](https://moazzamaliakamonad-byte.github.io/System-Design/)**
 
----
+![The course home page: Crumb's final architecture, where each part links to the lesson that built it](assets/home-preview.png)
 
-## 🎯 Who Is This For?
+## What this is
 
-- **Students** preparing for system design interviews
-- **Engineers** who want to actually *understand* concepts, not just memorize buzzwords
-- **Anyone** who learns better by *seeing things happen* than by reading dry documentation
+Most system design material is a list of concepts: here's a load balancer, here's sharding, here's the CAP theorem. This course is a story instead. You follow **Crumb**, a recipe-video app, from a laptop under a desk to a multi-region system with a recommendation engine. Each lesson opens on the next thing that breaks (a TV spike, a dead database at 3 a.m., a seat sold twice across the Atlantic) and ends with how it got fixed.
 
----
+Every lesson has:
 
-## 📚 Topics Covered
+- **A scene from Crumb's team chat**, where the problem shows up
+- **The ideas, explained properly**, with diagrams drawn for that specific problem
+- **A simulator you can break**, with a "predict first" question and challenges to beat
+- **A real production outage**, told accurately and with a source (GitHub, AWS S3, Cloudflare, Roblox, GitLab and others)
+- **A back-of-envelope puzzle**: type your estimate and see how close you got
+- **Interview tips and a quiz** that explains why every answer is right or wrong
 
-> Filling up as notes are added. Check back often!
+![The CAP theorem simulator, mid-partition, with the same seat booked on both sides of the Atlantic](assets/lesson-preview.png)
 
-| Category | Topics |
-|---|---|
-| **Fundamentals** | Storage, Scalability, Networking Protocols, Load Balancing & Proxies, Latency, Throughput & Performance, CAP Theorem, ACID vs BASE |
-| **Networking** | DNS, CDN, Load Balancing, Proxies, HTTP/HTTPS, WebSockets |
-| **Databases** | SQL vs NoSQL, Indexing, Replication, Sharding, Consistent Hashing |
-| **Caching** | Cache Strategies, Redis, Eviction Policies, Cache Invalidation |
-| **Messaging** | Message Queues, Kafka, Pub/Sub, Event-Driven Architecture |
-| **Design Patterns** | Rate Limiting, Circuit Breaker, Saga Pattern, CQRS |
-| **Real Systems** | Designing URL Shortener, Twitter Feed, Netflix, WhatsApp |
+## The lessons
 
----
+| # | Lesson | What breaks at Crumb |
+|---|--------|----------------------|
+| 0 | [The words you need](1-fundamentals/0-prerequisites.html) | The whole company is one laptop, and it goes to sleep |
+| 1 | [Storage](1-fundamentals/1-storage.html) | A 9 GB SQLite file, and backups take the site down |
+| 2 | [Scalability](1-fundamentals/2-scalability.html) | A TV show sends 40× the traffic in 90 seconds |
+| 3 | [Protocols and APIs](1-fundamentals/3-protocols.html) | 5,000 phones polling "anything new?" every two seconds |
+| 4 | [Load balancing and proxies](1-fundamentals/4-load-balancing.html) | Exactly one request in three fails |
+| 5 | [Latency and throughput](1-fundamentals/5-latency-throughput.html) | Average 180 ms, p99 over 4 seconds |
+| 6 | [Fault tolerance](1-fundamentals/6-fault-tolerance.html) | The primary database dies at 3:12 a.m. |
+| 7 | [The CAP theorem](1-fundamentals/7-cap-theorem.html) | Launching in Europe, and one seat sold twice |
+| 8 | [Consistent hashing](databases/1-consistent-hashing.html) | Adding one cache server empties the cache |
+| 9 | [Designing a recommendation system](real-systems/1-video-recommendation.html) | "Know what users want to cook before they do" |
 
-## 🧠 What Each Page Specializes In
+Being written next: caching patterns, message queues, DNS and CDNs, rate limiting, replication in depth, and a URL shortener design.
 
-Each HTML file is **self-contained** (one file = everything) and includes:
+## Running it locally
 
-- 🎬 **Animated Diagrams** — watch data flow in real time
-- 🖱️ **Interactive Simulations** — click to trigger cache hits, load balancer routing, etc.
-- ❓ **Quizzes** — quick knowledge checks so you actually retain stuff
-- 💻 **Code Examples** — with syntax highlighting, in multiple languages
-- 😂 **Dev Memes** — because learning should not feel like reading a textbook
-
----
-
-## 🗂️ Project Structure
-
-```
-SystemDesign/
-├── index.html                  # 🏠 Home page — links to everything
-├── 1-fundamentals/
-│   ├── 1-Storage.html
-│   ├── 2-Scalability.html
-│   ├── 3-protocols.html
-│   ├── 3(2nd)-LoadBalancing-Proxies.html
-│   └── 4-Latency-Throughput.html
-├── networking/
-│   └── ...
-├── databases/
-│   └── ...
-├── caching/
-│   └── ...
-├── messaging/
-│   └── ...
-└── real-systems/
-    └── 1-Video-Recommendation.html
-```
-
----
-
-## 🚀 How to Use
-
-**Option 1 — Just open a file:**
+There's nothing to install. Clone the repo and open `index.html` in a browser:
 
 ```bash
-# Clone the repo
 git clone https://github.com/moazzamaliakamonad-byte/System-Design.git
-
-# Open any HTML file directly in your browser
-open 1-fundamentals/1-Storage.html
+cd System-Design
+open index.html          # macOS. On Windows: start index.html. On Linux: xdg-open index.html
 ```
 
-**Option 2 — GitHub Pages:**
+Everything works offline. The pages load a web font when they're online and fall back to system fonts when they aren't. Theme (light or dark), lesson progress and quiz scores are kept in your browser's local storage and never leave your machine.
 
-Visit the live site at: `https://moazzamaliakamonad-byte.github.io/System-Design/`
+## How it's built
 
-No build step. No install. No `npm install`. Just open and learn.
+Plain HTML, CSS and JavaScript. No framework, no build step, no dependencies.
 
----
+```
+index.html                 Home page and course map
+assets/course.css          The shared design system (colours, type, every component)
+assets/course.js           Shared behaviour: theme, quizzes, puzzles, chat scenes, code highlighting
+1-fundamentals/            Lessons 0–7
+databases/                 Lesson 8
+real-systems/              Lesson 9
+scripts/check.mjs          Site checker: links, lesson structure, dark-mode-safe diagrams, banned phrases
+```
 
-## 🤝 Contributing
+Each lesson page holds its own content and the code for its own simulators. Everything shared lives in `assets/`.
 
-Found a bug? Want to add a topic? See [CONTRIBUTING.md](./CONTRIBUTING.md) — contributions are very welcome!
+If you have Node.js installed, you can check the whole site before committing:
 
----
+```bash
+node scripts/check.mjs
+```
 
-## 📄 License
+## Contributing
 
-MIT License — see [LICENSE](./LICENSE). Use freely, credit appreciated.
+Corrections are the most valuable contribution: if a fact, number or explanation is wrong, please [open an issue](https://github.com/moazzamaliakamonad-byte/System-Design/issues). New lessons and simulators are welcome too. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, because the course has a specific voice and structure.
 
----
+## License
 
-<div align="center">
-  <sub>Built on the principle that if learning is boring, the content failed — not the learner.</sub>
-</div>
+[MIT](LICENSE). Use it, share it, teach with it. A link back is appreciated.

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
 <title>The CAP Theorem | System Design Notes</title>
 <meta name="description" content="What CAP really says, why 'pick two' is the wrong way to remember it, and how to choose consistency or availability per operation. With a three-region partition simulator.">
 <script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
@@ -672,7 +673,7 @@ def book_seat(class_id, seat, user_id):
       const refusing = s.cut && s.mode === 'CP' && !hasMajority(r);
       g.classList.toggle('refusing', refusing);
       g.classList.toggle('majority', s.cut && s.mode === 'CP' && hasMajority(r));
-      $('#bd-' + r).textContent = !s.cut ? 'synced' : s.mode === 'CP' ? (refusing ? 'refusing' : 'majority') : 'isolated';
+      $('#bd-' + r).textContent = !s.cut ? 'synced' : s.mode === 'CP' ? (refusing ? 'refusing' : 'majority') : (r === 'fra' ? 'isolated' : 'US side');
     }
     sim.classList.toggle('is-cut', s.cut);
     $('#cap-cut').textContent = s.cut ? 'Repair the cable' : 'Cut the transatlantic cable';

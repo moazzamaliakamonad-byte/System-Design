@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consistent Hashing | System Design Notes</title>
+<meta name="description" content="Why hash(key) % N falls apart when servers change, how the hash ring moves only 1/N of keys, why virtual nodes fix uneven load, how real systems use it, and what it can't fix: hot keys. With a ring simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .ring-wrap { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 22px; align-items: center; }
+  @media (max-width: 720px) { .ring-wrap { grid-template-columns: 1fr; } }
+  #ring-svg .track { fill: none; stroke: var(--rule-strong); stroke-width: 2; }
+  .loads { display: grid; gap: 8px; }
+  .load-row { display: grid; grid-template-columns: 70px minmax(0, 1fr) 54px; gap: 10px; align-items: center; font: .8rem var(--mono); }
+  .load-track { height: 14px; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; position: relative; overflow: hidden; }
+  .load-fill { position: absolute; inset: 0 auto 0 0; transition: width .35s ease; }
+  .load-avg { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+  .c0 { fill: var(--teal); stroke: var(--teal); background: var(--teal); } .c1 { fill: var(--amber); stroke: var(--amber); background: var(--amber); } .c2 { fill: var(--violet); stroke: var(--violet); background: var(--violet); }
+  .c3 { fill: var(--red); stroke: var(--red); background: var(--red); } .c4 { fill: var(--green); stroke: var(--green); background: var(--green); } .c5 { fill: var(--muted); stroke: var(--muted); background: var(--muted); }
+  #ring-svg circle.c0, #ring-svg circle.c1, #ring-svg circle.c2, #ring-svg circle.c3, #ring-svg circle.c4, #ring-svg circle.c5 { stroke: none; }
+  #ring-svg circle.moved { stroke: var(--ink); stroke-width: 1.2; }
+  #ring-svg line { stroke-width: 2; }
+</style>
+</head>
+<body data-page="consistent-hashing">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Databases</a> / Lesson 8</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">08</div>
+  <div>
+    <p class="lesson-kicker">Databases, lesson 8 of 10</p>
+    <h1>Consistent hashing</h1>
+    <p class="lesson-dek">Once data is spread across many machines, every request needs to know which machine has its key. The obvious formula works perfectly until the day you add a server, and then it quietly moves almost everything at once.</p>
+    <ul class="lesson-facts">
+      <li><b>25 min</b> read</li>
+      <li>Builds on <a href="../1-fundamentals/2-scalability.html">scalability</a> and <a href="../1-fundamentals/7-cap-theorem.html">CAP</a></li>
+      <li>You'll leave able to explain the ring, virtual nodes, and the limits of both</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">One more cache node</a></li>
+        <li><a href="#modulo">The trouble with modulo</a></li>
+        <li><a href="#ring">The ring</a></li>
+        <li><a href="#vnodes">Virtual nodes</a></li>
+        <li><a href="#ringsim">Simulator: the ring</a></li>
+        <li><a href="#replicas">Replicas on the ring</a></li>
+        <li><a href="#real">In real systems</a></li>
+        <li><a href="#hot">What it can't fix</a></li>
+        <li><a href="#incident">Incident: Discord</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>One more cache node</h2>
+      <p class="lede">Crumb's cache is three Redis servers. The app picks a server for each key with the formula every tutorial uses: <code>hash(key) % 3</code>. With Europe growing, the cache needs a fourth server. Moazzam adds it on a Tuesday afternoon and changes the 3 to a 4.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#incidents</span><span class="when">Tuesday, 16:02</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>16:01</time></div><div class="say"><p>cache-4 is in the pool. Should take some load off the other three.</p></div></div>
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>16:02</time></div><div class="say">WARN cache hit rate 96% → 24%</div></div>
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>16:03</time></div><div class="say">CRITICAL db-primary CPU 100%, p99 latency 6.8s</div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>16:03</time></div><div class="say"><p>Hit rate dropped to roughly a quarter. With mod 4 instead of mod 3, about three out of four keys now map to a different server. We didn't add capacity. We emptied the cache.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>16:04</time></div><div class="say"><p>so adding a server made everything slower</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>16:05</time></div><div class="say"><p>Adding a server with this formula did. Reverting to 3 and rate-limiting the database until the cache warms back up.</p></div></div>
+        </div>
+      </div>
+      <p>The cache servers were fine. The formula that decides where keys live was the problem. When it changes, the cache is effectively wiped, and every miss lands on the database at once. This lesson is about a formula that doesn't do that.</p>
+    </section>
+
+    <section id="modulo">
+      <h2>The trouble with modulo</h2>
+      <p>Partitioning (also called sharding) needs a function from key to server. <code>hash(key) % N</code> is the first thing everyone tries, and it has lovely properties: it's fast, stateless, and spreads keys evenly. Its problem is what happens when <code>N</code> changes.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 190" role="img" aria-labelledby="mo">
+          <title id="mo">Twelve keys. With modulo 3 and then modulo 4, nine of the twelve keys land on a different server.</title>
+          <text x="20" y="26" class="t-b">hash</text>
+          <text x="20" y="74" class="t-b">% 3</text>
+          <text x="20" y="122" class="t-b">% 4</text>
+          <g id="mo-grid"></g>
+          <text x="20" y="176" class="t-m">Changed boxes are outlined in red. Only keys where (h mod 3) = (h mod 4) stay put: about 1 in 4.</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> Going from N to N + 1 servers moves about N/(N+1) of all keys: 75% when going from 3 to 4, 91% from 10 to 11. The bigger the cluster, the worse it gets, which is exactly backwards.</figcaption>
+      </figure>
+      <p>For a database, mass movement means copying most of the data between machines. For a cache, it means a near-total miss storm. Either way, scaling out becomes an event you dread.</p>
+    </section>
+
+    <section id="ring">
+      <h2>The ring</h2>
+      <p>David Karger and colleagues described consistent hashing at MIT in 1997, originally for web caches. The idea: hash <em>servers</em> as well as keys, into the same space, and bend that space into a circle.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 290" role="img" aria-labelledby="rg">
+          <title id="rg">A ring with three servers A, B and C at points on the circle. Each key belongs to the next server clockwise. Adding server D between A and B takes over only the keys in that arc.</title>
+          <defs><marker id="rga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <circle cx="170" cy="150" r="110" class="l"/>
+          <circle cx="170" cy="40" r="11" class="n-teal"/><text x="170" y="44" class="t-b mid">A</text>
+          <circle cx="265" cy="205" r="11" class="n-amber"/><text x="265" y="209" class="t-b mid">B</text>
+          <circle cx="75" cy="205" r="11" class="n-violet"/><text x="75" y="209" class="t-b mid">C</text>
+          <circle cx="248" cy="73" r="5" class="f-amber"/><text x="258" y="68" class="t-s">k1 → B</text>
+          <circle cx="155" cy="261" r="5" class="f-violet"/><text x="120" y="282" class="t-s">k2 → C</text>
+          <circle cx="62" cy="120" r="5" class="f-teal"/><text x="10" y="108" class="t-s">k3 → A</text>
+          <text x="170" y="155" class="t-m mid">clockwise to the</text><text x="170" y="171" class="t-m mid">next server</text>
+          <path d="M330 150 H 410" class="l" marker-end="url(#rga)"/><text x="370" y="140" class="t-s mid">add D</text>
+          <circle cx="580" cy="150" r="110" class="l"/>
+          <circle cx="580" cy="40" r="11" class="n-teal"/><text x="580" y="44" class="t-b mid">A</text>
+          <circle cx="675" cy="205" r="11" class="n-amber"/><text x="675" y="209" class="t-b mid">B</text>
+          <circle cx="485" cy="205" r="11" class="n-violet"/><text x="485" y="209" class="t-b mid">C</text>
+          <circle cx="685" cy="120" r="11" class="n-green"/><text x="685" y="124" class="t-b mid">D</text>
+          <circle cx="658" cy="73" r="5" class="f-green"/><text x="598" y="76" class="t-green">k1 → D</text>
+          <circle cx="565" cy="261" r="5" class="f-violet"/><text x="530" y="282" class="t-s">k2 → C</text>
+          <circle cx="472" cy="120" r="5" class="f-teal"/><text x="420" y="108" class="t-s">k3 → A</text>
+          <text x="580" y="155" class="t-m mid">only keys between</text><text x="580" y="171" class="t-m mid">A and D move</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> Each key is owned by the first server clockwise from its position. When D joins, it takes over only the arc between its predecessor (A) and itself, keys that previously belonged to B. Nothing else moves.</figcaption>
+      </figure>
+      <p>On average, adding a server to an N-server ring moves only <strong>1/(N + 1)</strong> of the keys, and all of them come from one neighbour. Removing a server hands its keys to the next one clockwise. That's the minimum possible movement: the new server has to get its share from somewhere.</p>
+    </section>
+
+    <section id="vnodes">
+      <h2>Virtual nodes: fixing the lumpy ring</h2>
+      <p>With only a few servers on the ring, their positions are random, so the arcs between them are wildly unequal. One server might own 50% of the ring and another 10%. And when a server leaves, its <em>entire</em> load lands on one unlucky neighbour.</p>
+      <p>The fix is to place each server on the ring many times, typically 100 to 256 points, by hashing <code>"cache-1#0"</code>, <code>"cache-1#1"</code> and so on. These are <strong>virtual nodes</strong>. With many small arcs per server, the law of large numbers evens out each server's total share, and when a server leaves, its many small arcs are spread across all the others. Bigger servers can simply get more virtual nodes.</p>
+    </section>
+
+    <section id="ringsim">
+      <h2>Simulator: the ring</h2>
+      <div class="sim" id="ringsim-box">
+        <div class="sim-head">
+          <h3>1,000 keys, a few cache servers</h3>
+          <p>Each dot is a key, coloured by the server that owns it. Add and remove servers, and watch how many keys change owner.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> on a plain ring (one point per server), roughly how uneven will four servers' loads be? Will the busiest have 10% more than average, or 50%?</p>
+        <div class="sim-stage">
+          <div class="ring-wrap">
+            <svg id="ring-svg" viewBox="0 0 340 340" role="img" aria-label="Hash ring with keys coloured by owning server."></svg>
+            <div class="loads" id="loads"></div>
+          </div>
+        </div>
+        <div class="sim-controls">
+          <div class="seg" id="r-mode" role="group" aria-label="Partitioning scheme">
+            <button type="button" data-value="mod" aria-pressed="true">hash % N</button>
+            <button type="button" data-value="ring" aria-pressed="false">Ring</button>
+            <button type="button" data-value="vnode" aria-pressed="false">Ring + 100 virtual nodes</button>
+          </div>
+          <button class="btn btn-primary" type="button" id="r-add">Add a server</button>
+          <button class="btn" type="button" id="r-remove">Remove a server</button>
+        </div>
+        <div class="sim-readout">
+          <div><span>Servers</span><b id="r-n">3</b></div>
+          <div><span>Keys moved by last change</span><b id="r-moved">–</b></div>
+          <div><span>Busiest server vs average</span><b id="r-skew">–</b></div>
+        </div>
+        <div class="challenge" id="r-ch1"><span class="challenge-mark"></span><div><b>Challenge 1: add a server and move fewer than 35% of the keys.</b></div></div>
+        <div class="challenge" id="r-ch2"><span class="challenge-mark"></span><div><b>Challenge 2: on a ring with 4 or more servers, keep the busiest within 25% of the average.</b> (With only 1,000 keys, a little randomness is unavoidable.)</div></div>
+        <ul class="sim-log" id="r-log" aria-live="polite"><li class="info">Three servers, hash % 3. Try adding one.</li></ul>
+      </div>
+      <p>Notice that the plain ring moves few keys but often leaves one server with far more than its share. Virtual nodes fix the balance, and the amount moved stays close to the ideal 1/(N + 1). That pairing, a ring plus virtual nodes, is what Dynamo, Cassandra and many caches use.</p>
+    </section>
+
+    <section id="replicas">
+      <h2>Replicas on the ring</h2>
+      <p>The ring also answers "where do the copies go?". Amazon's Dynamo paper (2007) stores each key on its owner plus the next <em>N − 1 distinct</em> servers clockwise, called the key's <em>preference list</em>. "Distinct" matters with virtual nodes, since the next few points might belong to the same physical server, which would make the copies useless. Production systems go further and pick replicas in different racks or availability zones. Cassandra calls this snitch-aware placement.</p>
+      <p>This ties straight back to <a href="../1-fundamentals/7-cap-theorem.html#databases">the quorum maths in CAP</a>: with N = 3 copies on the ring, writes to 2 and reads from 2 always overlap.</p>
+    </section>
+
+    <section id="real">
+      <h2>In real systems</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>System</th><th>Approach</th></tr></thead>
+          <tbody>
+            <tr><td><b>Amazon Dynamo, Cassandra, ScyllaDB</b></td><td>A ring with virtual nodes (tokens). Cassandra historically used 256 tokens per node; newer versions use fewer, with smarter token allocation.</td></tr>
+            <tr><td><b>Redis Cluster</b></td><td>Not a ring: 16,384 fixed <em>hash slots</em> (<code>CRC16(key) mod 16384</code>), with each node owning a set of slots. Adding a node means moving some slots. Same goal, simpler bookkeeping.</td></tr>
+            <tr><td><b>DynamoDB, Bigtable, CockroachDB</b></td><td>Split data into ranges or partitions that split and move automatically as they grow. A different route to the same "move a little, not everything" goal.</td></tr>
+            <tr><td><b>Load balancers (Maglev, Envoy ring hash)</b></td><td>Consistent hashing so the same client or key goes to the same backend, with minimal disruption when backends change.</td></tr>
+            <tr><td><b>Memcached clients</b></td><td>Client-side consistent hashing (the "ketama" algorithm) across cache servers. Exactly what Crumb needed.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The pattern underneath them all: <strong>add a level of indirection</strong>. Keys map to many small units (ring points, slots, ranges), and units map to servers. Moving a few units between servers is cheap; the key-to-unit mapping never changes.</p>
+    </section>
+
+    <section id="hot">
+      <h2>What consistent hashing can't fix</h2>
+      <p>It spreads <em>keys</em> evenly. It doesn't spread <em>load</em> evenly if some keys are far more popular than others. If one recipe goes viral, every request for it hits the same server, however many servers you add. That's a <strong>hot key</strong> (or hot partition).</p>
+      <div class="grid-2">
+        <div class="panel"><h4>Replicate hot reads</h4><p>Cache the hot key on every app server for a few seconds, or copy it to several cache nodes and read from a random one.</p></div>
+        <div class="panel"><h4>Split hot writes</h4><p>Turn <code>likes:recipe:41</code> into <code>likes:recipe:41:0</code> … <code>:15</code>, write to a random one, and sum them on read.</p></div>
+        <div class="panel"><h4>Coalesce requests</h4><p>If 1,000 requests for the same key arrive in one millisecond, make one backend call and share the answer (sometimes called single-flight).</p></div>
+        <div class="panel"><h4>Bound the load</h4><p>Consistent hashing with bounded loads: if a server is over its fair share, the key spills to the next one on the ring.</p></div>
+      </div>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">ENGINEERING CASE STUDY</span>
+          <h3>Discord: trillions of messages and the hot partition</h3>
+          <span class="incident-date">2017–2023</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Cassandra cluster</dt><dd>12 → 177 nodes</dd></div>
+          <div><dt>After migration</dt><dd>72 ScyllaDB nodes</dd></div>
+          <div><dt>Message reads p99</dt><dd>40–125 ms → 15 ms</dd></div>
+          <div><dt>Data migrated</dt><dd>Trillions of messages</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>Discord stores messages in a wide-column database, partitioned by channel and a time bucket, and spread across nodes by consistent hashing. That spreads <em>channels</em> evenly. It does nothing about one huge server where thousands of people suddenly read the same channel at the same moment. Those reads all land on the few nodes holding that partition.</p>
+          <p>By 2022 Discord's Cassandra cluster had grown to 177 nodes and trillions of messages. Hot partitions made those nodes slow, slow nodes made queries queue, and the latency spread to unrelated traffic. Java garbage-collection pauses made it worse, and the team spent a lot of time on maintenance and firefighting.</p>
+          <p>The fix had two parts. They moved to ScyllaDB (Cassandra-compatible, no garbage collector) on 72 nodes. And they put new "data services" in front of the database that <em>coalesce</em> requests: if many users ask for the same messages at once, only one query goes to the database. They migrated trillions of messages in about nine days, and p99 read latency dropped from 40–125 ms to around 15 ms.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> consistent hashing balances keys, not popularity. Plan for hot keys separately, with request coalescing, replication of hot items, or key splitting. Crumb's viral-recipe problem is a small version of Discord's.</p>
+        <p class="incident-src">Source: Discord Engineering, "How Discord Stores Trillions of Messages", March 2023.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="4.5e6" data-unit="keys">
+        <h3>How many keys move?</h3>
+        <p>Crumb's cache grows to 10 servers holding 50 million keys, spread evenly with consistent hashing and virtual nodes. One more server is added. About how many keys change owner? (For comparison, think about what <code>% N</code> would do.)</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">consistent hashing:  50,000,000 × 1/11    ≈ 4.5 million keys
+hash % N:            50,000,000 × 10/11   ≈ 45 million keys</div>
+            <p>About 4.5 million, roughly the new server's fair share, taken in small pieces from all ten others thanks to virtual nodes. With modulo it would be about 45 million, ten times worse, and the cache hit rate would fall to around 9%. Even 4.5 million misses can be a lot for a database, which is why big clusters add capacity gradually and warm new nodes up before they take traffic.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Rendezvous hashing <small>highest random weight</small></summary>
+        <div class="deep-body">
+          <p>An alternative from 1996 with no ring at all: for each key, compute <code>hash(key, server)</code> for every server and pick the highest score. Adding a server moves only the keys where it now scores highest (about 1/(N+1) of them), and the balance is good without virtual nodes. The cost is O(N) work per lookup, which is fine for tens of servers and less fine for thousands.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Jump consistent hash <small>Google, 2014</small></summary>
+        <div class="deep-body">
+          <p>Lamping and Veach published a five-line function that maps a key to one of N buckets, with perfect balance and minimal movement when N grows, using no memory at all. The limitation: buckets are numbered 0 to N−1, and you can only add or remove at the end. That suits data sharded across numbered storage shards, but not caches where any server might die.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Consistent hashing with bounded loads <small>Google, 2017</small></summary>
+        <div class="deep-body">
+          <p>Mirrokni, Thorup and Zadimoghaddam added a cap: no server may take more than (1 + ε) times the average load. If a key's natural owner is full, it goes to the next server clockwise with room. This keeps most of the locality while preventing overload from popular keys. Vimeo added it to HAProxy for video delivery and reported cutting cache bandwidth significantly.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Moving the data itself <small>rebalancing in practice</small></summary>
+        <div class="deep-body">
+          <p>For a cache, "moving" keys just means misses. For a database, the data has to be streamed to the new node while it keeps serving traffic. Systems copy in the background, throttle the copy so it doesn't starve user traffic, and switch ownership of each range only once its copy is complete. That's why adding a node to a large Cassandra cluster can take hours, and why you add capacity well before you need it.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: a ring with virtual nodes</h2>
+<pre class="code" data-lang="python">import bisect, hashlib
+
+def h(value: str) -> int:
+    return int.from_bytes(hashlib.md5(value.encode()).digest()[:8], "big")
+
+class HashRing:
+    def __init__(self, servers=(), vnodes=100):
+        self.vnodes = vnodes
+        self.points = []          # sorted ring positions
+        self.owner = {}           # position -> server
+        for s in servers:
+            self.add(s)
+
+    def add(self, server):
+        for i in range(self.vnodes):
+            p = h(f"{server}#{i}")
+            bisect.insort(self.points, p)
+            self.owner[p] = server
+
+    def remove(self, server):
+        for i in range(self.vnodes):
+            p = h(f"{server}#{i}")
+            self.points.remove(p)
+            del self.owner[p]
+
+    def get(self, key):
+        # First ring point clockwise from the key's hash (wrapping around to 0).
+        i = bisect.bisect(self.points, h(key)) % len(self.points)
+        return self.owner[self.points[i]]
+
+ring = HashRing(["cache-1", "cache-2", "cache-3"])
+ring.get("recipe:41")    # -> 'cache-2'
+ring.add("cache-4")      # roughly a quarter of keys move, all to cache-4</pre>
+      <p>Lookups are a binary search over the sorted points: O(log(servers × vnodes)), which is microseconds. MD5 is fine here because it only needs to spread values evenly, not resist attackers; production libraries often use faster hashes like xxHash or MurmurHash.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green">
+          <h4>Sounds strong</h4>
+          <ul>
+            <li>"Consistent hashing with virtual nodes, so adding a node moves about 1/N of keys and load stays balanced."</li>
+            <li>"Replicas go to the next distinct nodes in different zones."</li>
+            <li>"Consistent hashing won't help a viral item; I'd cache hot keys locally and coalesce requests."</li>
+          </ul>
+        </div>
+        <div class="panel" data-tone="red">
+          <h4>Raises flags</h4>
+          <ul>
+            <li><code>hash % N</code> for anything whose N will change.</li>
+            <li>A ring without virtual nodes, unaware of the imbalance.</li>
+            <li>Assuming consistent hashing solves hot keys.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">A cache uses <code>hash(key) % 5</code>. A sixth server is added. Roughly what fraction of keys now map to a different server?</p>
+          <div class="q-options">
+            <button data-why="That's what consistent hashing would achieve, not modulo.">About 1/6.</button>
+            <button data-why="Too low; modulo reshuffles most keys.">About half.</button>
+            <button data-why="Only keys where h mod 5 = h mod 6 stay; that's about 1 in 6. So about 5/6 move.">About 5/6.</button>
+            <button data-why="Some keys do stay, by coincidence of the arithmetic.">All of them.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">On a plain ring with one point per server, one server is removed. Where do its keys go?</p>
+          <div class="q-options">
+            <button data-why="Every key in its arc now finds the next server clockwise, so one neighbour inherits the whole load. Virtual nodes spread it across all servers instead.">All to the next server clockwise, which may now be badly overloaded.</button>
+            <button data-why="That's what virtual nodes achieve. A plain ring hands everything to one neighbour.">Spread evenly across all remaining servers.</button>
+            <button data-why="Keys are reassigned by the ring itself; no rehash of everything is needed.">Every key in the system is rehashed.</button>
+            <button data-why="The ring always has an owner for every position while any server remains.">They become unreachable until the server returns.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">Why do ring-based systems use virtual nodes?</p>
+          <div class="q-options">
+            <button data-why="Lookups get very slightly slower, not faster.">To make lookups faster.</button>
+            <button data-why="Replication is separate; vnodes even out ownership.">To store more replicas of each key.</button>
+            <button data-why="Virtual nodes are an ownership trick, not encryption.">To encrypt keys.</button>
+            <button data-why="Many small arcs per server average out to an even share, and a departing server's load is spread over everyone. They also let bigger servers take more.">To even out each server's share and spread the load when a server leaves or joins.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">One recipe goes viral and its cache server hits 100% CPU while the others are idle. Will adding more cache servers help?</p>
+          <div class="q-options">
+            <button data-why="Every request for that one key still goes to whichever server owns it.">Yes, consistent hashing will spread the load.</button>
+            <button data-why="A single hot key has a single owner. Fix it with local caching, replicating the hot key, or request coalescing.">Not much: one key always maps to one server, so the hot key needs separate handling.</button>
+            <button data-why="Modulo has the same single-owner property, and reshuffles everything too.">Only if you switch back to modulo.</button>
+            <button data-why="It's about key ownership, not the number of vnodes.">Yes, if you double the virtual nodes.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">Besides moving to ScyllaDB, what was the key change that tamed Discord's hot partitions?</p>
+          <div class="q-options">
+            <button data-why="Messages were already partitioned; the issue was concentrated reads on popular partitions.">Partitioning messages by channel for the first time.</button>
+            <button data-why="Fewer nodes was a result of the more efficient database, not the hot-partition fix itself.">Using fewer database nodes.</button>
+            <button data-why="Data services coalesced identical concurrent requests, so a burst of readers on one channel became one database query.">Data services in front of the database that coalesce identical concurrent requests.</button>
+            <button data-why="Discord didn't abandon a wide-column model.">Switching to a relational database.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Growing the cache without emptying it</h2>
+        <ul>
+          <li>The cache client uses a consistent hash ring with 160 virtual nodes per server. Adding cache-4 the second time dropped the hit rate from 96% to 73% for about four minutes.</li>
+          <li>New cache servers are added one at a time, off-peak, with a database rate limit in place in case the warm-up goes badly.</li>
+          <li>Hot recipes are also cached for 5 seconds in each app server's memory, and concurrent misses for the same key are coalesced into one database query.</li>
+          <li>Like counters on viral recipes are split across 16 sub-keys.</li>
+        </ul>
+        <p class="next-hook">Crumb is now fast, redundant and on two continents. The cofounder's next pitch to investors: "Crumb should know what you want to cook tonight before you do." That means a recommendation system, and a whole new kind of architecture.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../1-fundamentals/7-cap-theorem.html"><span>Previous lesson</span><b>The CAP theorem</b></a>
+        <a class="next" href="../real-systems/1-video-recommendation.html"><span>Next lesson</span><b>Designing a recommendation system</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, log, challenge, seg } = window.Course;
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (parent, tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; parent.appendChild(e); return e; };
+  // 32-bit FNV-1a with a final avalanche, so similar strings land far apart.
+  function hash(str) {
+    let x = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 0x01000193); }
+    x ^= x >>> 16; x = Math.imul(x, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16;
+    return x >>> 0;
+  }
+  const MAX = 4294967296;
+
+  // Figure 1: modulo grid (computed, not hand-drawn)
+  (function () {
+    const g = $('#mo-grid');
+    for (let i = 0; i < 12; i++) {
+      const hv = 17 + i * 7, a = hv % 3, b = hv % 4, x = 80 + i * 54;
+      mk(g, 'rect', { x, y: 8, width: 46, height: 28, rx: 5, class: 'n-soft' }); mk(g, 'text', { x: x + 23, y: 27, class: 't mid' }, hv);
+      mk(g, 'rect', { x, y: 56, width: 46, height: 28, rx: 5, class: 'n' }); mk(g, 'text', { x: x + 23, y: 75, class: 't-b mid' }, 'S' + a);
+      mk(g, 'rect', { x, y: 104, width: 46, height: 28, rx: 5, class: a === b ? 'n-green' : 'n-red' }); mk(g, 'text', { x: x + 23, y: 123, class: 't-b mid' }, 'S' + b);
+    }
+  })();
+
+  // Simulator
+  const KEYS = 1000, VN = 100, NAMES = ['cache-1', 'cache-2', 'cache-3', 'cache-4', 'cache-5', 'cache-6'];
+  const keyHash = Array.from({ length: KEYS }, (_, i) => hash('recipe:' + i));
+  let mode = 'mod', servers = NAMES.slice(0, 3), prevOwners = null;
+  const svg = $("#ring-svg"), C = 170, R = 140;
+
+  function owners() {
+    if (mode === 'mod') return keyHash.map(hv => servers[hv % servers.length]);
+    const pts = [];
+    servers.forEach(s => { const n = mode === 'vnode' ? VN : 1; for (let i = 0; i < n; i++) pts.push([hash(s + '#' + i), s]); });
+    pts.sort((a, b) => a[0] - b[0]);
+    const hs = pts.map(p => p[0]);
+    return keyHash.map(hv => {
+      let lo = 0, hi = hs.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (hs[m] < hv) lo = m + 1; else hi = m; }
+      return pts[lo % pts.length][1];
+    });
+  }
+
+  function render(moved) {
+    const own = owners();
+    svg.innerHTML = '';
+    mk(svg, 'circle', { cx: C, cy: C, r: R, class: 'track' });
+    keyHash.forEach((hv, i) => {
+      const a = hv / MAX * Math.PI * 2 - Math.PI / 2, rr = R - 14 - (i % 5) * 6;
+      const idx = NAMES.indexOf(own[i]);
+      const changed = prevOwners && prevOwners[i] !== own[i];
+      mk(svg, 'circle', { cx: (C + rr * Math.cos(a)).toFixed(1), cy: (C + rr * Math.sin(a)).toFixed(1), r: changed ? 3 : 2.2, class: 'c' + idx + (changed ? ' moved' : '') });
+    });
+    if (mode !== 'mod') servers.forEach(s => {
+      const idx = NAMES.indexOf(s), n = mode === 'vnode' ? VN : 1;
+      for (let i = 0; i < n; i++) {
+        const a = hash(s + '#' + i) / MAX * Math.PI * 2 - Math.PI / 2;
+        if (n === 1) { mk(svg, 'circle', { cx: C + (R + 6) * Math.cos(a), cy: C + (R + 6) * Math.sin(a), r: 9, class: 'c' + idx }); mk(svg, 'text', { x: C + (R + 6) * Math.cos(a), y: C + (R + 6) * Math.sin(a) + 4, class: 't-s mid f-surface' }, s.slice(-1)); }
+        else mk(svg, 'line', { x1: C + (R - 4) * Math.cos(a), y1: C + (R - 4) * Math.sin(a), x2: C + (R + 8) * Math.cos(a), y2: C + (R + 8) * Math.sin(a), class: 'c' + idx });
+      }
+    });
+    mk(svg, 'text', { x: C, y: C - 4, class: 't-b mid' }, mode === 'mod' ? 'hash % ' + servers.length : mode === 'ring' ? 'ring' : 'ring + vnodes');
+    mk(svg, 'text', { x: C, y: C + 14, class: 't-s mid' }, KEYS + ' keys');
+    // loads
+    const counts = servers.map(s => own.filter(o => o === s).length), avg = KEYS / servers.length, max = Math.max(...counts);
+    $('#loads').innerHTML = servers.map((s, i) => `<div class="load-row"><span>${s}</span><span class="load-track"><span class="load-fill c${NAMES.indexOf(s)}" style="width:${counts[i] / (avg * 2) * 100}%"></span><span class="load-avg" style="left:50%"></span></span><span>${counts[i]}</span></div>`).join('') + '<div class="figcap">The thin line marks a fair share.</div>';
+    $('#r-n').textContent = servers.length;
+    const skew = max / avg;
+    const sk = $('#r-skew'); sk.textContent = '+' + Math.round((skew - 1) * 100) + '%'; sk.className = skew <= 1.25 ? 'good' : skew > 1.4 ? 'bad' : 'warn';
+    if (moved != null) { const m = $('#r-moved'); m.textContent = Math.round(moved * 100) + '%'; m.className = moved < 0.35 ? 'good' : 'bad'; }
+    if (mode !== 'mod' && servers.length >= 4 && skew <= 1.25) challenge($('#r-ch2'), true);
+    prevOwners = own;
+    return own;
+  }
+
+  function change(fn, verb) {
+    const before = owners();
+    fn();
+    const after = owners();
+    const moved = before.filter((o, i) => o !== after[i]).length / KEYS;
+    prevOwners = before;
+    render(moved);
+    log($('#r-log'), `${verb}: ${servers.length} servers. ${Math.round(moved * 100)}% of keys changed owner.`, moved < 0.35 ? 'ok' : 'bad');
+    if (verb.startsWith('Added') && moved < 0.35) challenge($('#r-ch1'), true);
+  }
+  $('#r-add').addEventListener('click', () => { if (servers.length >= NAMES.length) return log($('#r-log'), 'Six servers is the maximum here.', 'info'); change(() => servers.push(NAMES[servers.length]), 'Added ' + NAMES[servers.length]); });
+  $('#r-remove').addEventListener('click', () => { if (servers.length <= 2) return log($('#r-log'), 'Keep at least two servers.', 'info'); const victim = servers[1]; change(() => { servers = servers.filter(s => s !== victim); }, 'Removed ' + victim); });
+  seg($('#r-mode'), v => { mode = v; prevOwners = null; $('#r-moved').textContent = '–'; render(); log($('#r-log'), { mod: 'hash % N: the simple formula.', ring: 'Ring, one point per server.', vnode: 'Ring with 100 virtual nodes per server (tick marks on the ring).' }[v], 'info'); });
+  render();
+})();
+</script>
+</body>
+</html>

@@ -61,7 +61,10 @@ for (const file of files) {
   }
 
   // 2. In-page anchors exist.
-  const ids = new Set([...markup.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
+  const idList = [...markup.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  const ids = new Set(idList);
+  const seenIds = new Set();
+  for (const id of idList) { if (seenIds.has(id)) fail(file, 'duplicate-id', id); seenIds.add(id); }
   for (const m of markup.matchAll(/\bhref="#([^"]+)"/g)) {
     if (!ids.has(m[1])) fail(file, 'broken-anchor', '#' + m[1]);
   }

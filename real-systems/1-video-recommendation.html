@@ -1,617 +1,612 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Video Recommendation System — System Design</title>
-  <meta name="description" content="Design YouTube's recommendation engine. Learn about Candidate Generation, Two-Tower Models, Vector Embeddings, HNSW Databases, and the Cold Start problem.">
-  <style>
-    :root {
-      --bg: #ffffff;
-      --bg-secondary: #f8fafc;
-      --bg-tertiary: #f1f5f9;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --text-muted: #475569; /* Darkened for better contrast */
-      --accent: #2563eb;
-      --accent-light: #eff6ff;
-      --success: #16a34a;
-      --success-light: #f0fdf4;
-      --warning: #d97706;
-      --warning-light: #fffbeb;
-      --danger: #dc2626;
-      --danger-light: #fef2f2;
-      --code-bg: #1e293b;
-      --code-text: #e2e8f0;
-      --radius: 8px;
-      --radius-lg: 12px;
-      --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
-      --shadow-md: 0 4px 6px rgba(0,0,0,0.07), 0 2px 4px rgba(0,0,0,0.04);
-    }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; font-size: 16px; overflow-x: hidden; }
-    .container { max-width: 860px; margin: 0 auto; padding: 0 24px; }
-    .topnav { border-bottom: 1px solid var(--border); padding: 14px 0; position: sticky; top: 0; background: rgba(255,255,255,0.95); backdrop-filter: blur(8px); z-index: 100; }
-    .topnav .container { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); font-weight: 500; }
-    .topnav a { color: var(--accent); text-decoration: none; font-weight: 600; }
-    .topnav a:hover { text-decoration: underline; }
-    .topnav .sep { color: var(--border); }
-    
-    .page-header { padding: 60px 0 48px; border-bottom: 1px solid var(--border); }
-    .badges { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-    .badge { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 10px; border-radius: 20px; border: 1px solid; }
-    .badge-system { color: #6d28d9; border-color: #6d28d9; background: #f3e8ff; }
-    .badge-topic { color: var(--accent); border-color: var(--accent); background: var(--accent-light); }
-    .badge-time { color: var(--text-muted); border-color: var(--border); background: var(--bg-secondary); }
-    
-    h1 { font-size: 2.8em; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin-bottom: 16px; color: #0f172a; }
-    .page-subtitle { font-size: 1.2em; color: var(--text-muted); max-width: 600px; font-weight: 400; }
-    section { padding: 56px 0; border-bottom: 1px solid var(--border); }
-    section:last-of-type { border-bottom: none; }
-    h2 { font-size: 1.8em; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; color: #0f172a; }
-    h3 { font-size: 1.25em; font-weight: 700; margin-bottom: 12px; color: #1e293b; }
-    p { margin-bottom: 16px; }
-    
-    .section-label { font-size: 11px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
-    
-    .toc { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 24px; margin: 32px 0; }
-    .toc h3 { margin-bottom: 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); font-weight: 800; }
-    .toc ol { padding-left: 20px; font-weight: 500; }
-    .toc li { margin-bottom: 8px; }
-    .toc a { color: var(--accent); text-decoration: none; font-size: 15px; }
-    .toc a:hover { text-decoration: underline; }
-    
-    .callout { border-radius: var(--radius); padding: 16px 20px; margin: 20px 0; font-size: 15px; display: flex; gap: 12px; border-left: 4px solid; font-weight: 500; }
-    .callout-icon { font-size: 20px; flex-shrink: 0; line-height: 1.4; }
-    .callout.info { background: var(--accent-light); border-color: var(--accent); color: #1e3a8a; }
-    .callout.warning { background: var(--warning-light); border-color: var(--warning); color: #78350f; }
-    .callout.tip { background: var(--success-light); border-color: var(--success); color: #14532d; }
-    .callout.danger { background: var(--danger-light); border-color: var(--danger); color: #7f1d1d; }
-
-    /* Meme Style */
-    .meme-box { background: #faf5ff; border: 1px solid #e9d5ff; border-left: 4px solid #a855f7; border-radius: var(--radius-lg); padding: 20px 24px; margin: 32px 0; font-size: 15px; line-height: 1.6; }
-    .meme-label { font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.1em; color: #7e22ce; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
-    .meme-setup { color: #4c1d95; font-style: italic; margin-bottom: 8px; font-weight: 500; }
-    .meme-punchline { color: #3b0764; font-weight: 800; font-family: 'JetBrains Mono','Fira Code',monospace; font-size: 14px; background: rgba(168, 85, 247, 0.15); padding: 8px 12px; border-radius: var(--radius); display: inline-block; }
-
-    /* Code Block */
-    .code-block { background: var(--code-bg); border-radius: var(--radius); overflow: hidden; margin: 20px 0; border: 1px solid #334155; }
-    .code-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: #0f172a; border-bottom: 1px solid #334155; }
-    .code-lang { font-size: 11px; color: #94a3b8; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
-    .code-content { padding: 20px; font-family: 'JetBrains Mono',monospace; font-size: 14px; line-height: 1.8; overflow-x: auto; color: var(--code-text); margin: 0; }
-    .tok-kw { color: #cba6f7; font-weight: bold; } .tok-fn { color: #82aaff; } .tok-str { color: #c3e88d; } .tok-num { color: #f78c6c; } .tok-cmt { color: #64748b; font-style: italic; } .tok-cls { color: #ffcb6b; }
-
-    /* Architecture Funnel Diagram */
-    .funnel-container { display: flex; flex-direction: column; align-items: center; margin: 40px 0; gap: 16px; }
-    .funnel-step { background: var(--bg); border: 2px solid var(--border); border-radius: var(--radius); padding: 24px; text-align: center; position: relative; width: 100%; transition: all 0.3s ease; box-shadow: var(--shadow-sm); }
-    .funnel-step:hover { border-color: var(--accent); box-shadow: var(--shadow-md); transform: translateY(-2px); }
-    .funnel-step.wide { max-width: 600px; border-top-width: 6px; border-top-color: #3b82f6; }
-    .funnel-step.medium { max-width: 400px; border-top-width: 6px; border-top-color: #8b5cf6; }
-    .funnel-step.narrow { max-width: 250px; border-top-width: 6px; border-top-color: #10b981; }
-    .funnel-title { font-weight: 800; font-size: 18px; margin-bottom: 8px; color: var(--text); }
-    .funnel-desc { font-size: 14px; color: var(--text-muted); font-weight: 500; line-height: 1.5; }
-    .funnel-stat { position: absolute; right: -130px; top: 50%; transform: translateY(-50%); background: #f0f9ff; padding: 6px 12px; border-radius: 20px; font-size: 13px; font-weight: 800; font-family: monospace; color: #0369a1; border: 1px solid #bae6fd; }
-    .funnel-arrow { font-size: 24px; color: #cbd5e1; font-weight: bold; }
-
-    /* Model Diagram (Two Tower) */
-    .tower-grid { display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px; align-items: center; margin: 32px 0; }
-    .tower { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; text-align: center; }
-    .tower-title { font-weight: 800; margin-bottom: 16px; font-size: 15px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.05em; }
-    .nn-layer { background: white; border: 1px solid var(--border); padding: 8px; margin-bottom: 8px; border-radius: 4px; font-size: 13px; font-weight: 600; box-shadow: var(--shadow-sm); }
-    .nn-layer.dense { width: 80%; margin: 0 auto 8px; background: #eff6ff; border-color: #bfdbfe; }
-    .nn-layer.embedding { width: 60%; margin: 0 auto; background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
-    .dot-product { font-size: 24px; font-weight: 900; color: var(--text-muted); background: var(--bg-secondary); width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; border: 2px dashed var(--border); }
-
-    /* Light Mode Vector Simulator */
-    .sim-container { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: var(--radius-lg); padding: 32px; margin: 32px 0; box-shadow: var(--shadow-sm); }
-    .vector-space { width: 100%; height: 350px; background: #ffffff; border-radius: var(--radius); position: relative; overflow: hidden; border: 2px solid #cbd5e1; cursor: crosshair; margin-bottom: 20px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.05); }
-    .grid-lines { position: absolute; inset: 0; background-image: linear-gradient(#e2e8f0 1px, transparent 1px), linear-gradient(90deg, #e2e8f0 1px, transparent 1px); background-size: 50px 50px; }
-    .axis-x { position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: #94a3b8; }
-    .axis-y { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: #94a3b8; }
-    
-    .data-point { position: absolute; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%); transition: all 0.3s; z-index: 10; border: 2px solid #ffffff; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
-    .data-point:hover { transform: translate(-50%, -50%) scale(1.5); }
-    .data-point.cat { background: #f59e0b; } /* Orange */
-    .data-point.dog { background: #3b82f6; } /* Blue */
-    .data-point.chess { background: #ef4444; } /* Red */
-    .data-point.target { background: #10b981; width: 18px; height: 18px; z-index: 20; animation: pulse 2s infinite; border: 2px solid #064e3b; }
-    .data-point.highlighted { border: 3px solid #1e293b; transform: translate(-50%, -50%) scale(1.5); z-index: 15; }
-    
-    .point-label { position: absolute; color: #475569; font-size: 11px; font-weight: 700; font-family: monospace; pointer-events: none; margin-top: 12px; margin-left: 12px; opacity: 0; transition: opacity 0.2s; background: rgba(255,255,255,0.9); padding: 2px 6px; border-radius: 4px; border: 1px solid #cbd5e1; }
-    .data-point:hover + .point-label, .data-point.highlighted + .point-label { opacity: 1; z-index: 30; color: #0f172a; }
-
-    .search-ring { position: absolute; border: 2px dashed #10b981; background: rgba(16, 185, 129, 0.1); border-radius: 50%; transform: translate(-50%, -50%); opacity: 0; pointer-events: none; transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
-    .search-ring.active { opacity: 1; }
-
-    @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); } 70% { box-shadow: 0 0 0 15px rgba(16, 185, 129, 0); } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
-
-    .sim-controls { display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap; }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 20px; border-radius: var(--radius); border: none; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.15s; font-family: inherit; }
-    .btn-primary { background: var(--accent); color: white; }
-    .btn-primary:hover { background: #1d4ed8; }
-    .btn-secondary { background: var(--bg); color: var(--text); border: 1px solid #cbd5e1; box-shadow: var(--shadow-sm); }
-    .btn-secondary:hover { background: var(--bg-tertiary); }
-
-    .legend { display: flex; gap: 16px; justify-content: center; margin-top: 16px; font-size: 13px; font-weight: 600; color: #334155; }
-    .legend-item { display: flex; align-items: center; gap: 6px; }
-    .legend-dot { width: 12px; height: 12px; border-radius: 50%; }
-
-    /* Quiz */
-    .quiz-progress { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-    .progress-bar-wrap { flex: 1; height: 6px; background: var(--border); border-radius: 3px; margin: 0 16px; }
-    .progress-bar { height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.4s ease; }
-    .quiz-question { background: var(--bg-secondary); border-radius: var(--radius-lg); padding: 24px; margin-bottom: 24px; border: 1px solid var(--border); }
-    .quiz-q-text { font-weight: 700; font-size: 15px; margin-bottom: 16px; color: #0f172a; }
-    .quiz-options { display: flex; flex-direction: column; gap: 10px; }
-    .quiz-option { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 2px solid var(--border); border-radius: var(--radius); cursor: pointer; transition: all 0.15s; background: var(--bg); font-size: 14px; font-weight: 500; text-align: left; }
-    .quiz-option:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-light); color: #1e3a8a; }
-    .quiz-option.correct { border-color: var(--success); background: var(--success-light); color: #14532d; font-weight: 700; }
-    .quiz-option.wrong { border-color: var(--danger); background: var(--danger-light); color: #7f1d1d; }
-    .quiz-option:disabled { cursor: default; }
-    .quiz-option .opt-letter { width: 26px; height: 26px; border-radius: 50%; background: var(--bg-secondary); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; flex-shrink: 0; color: #475569; }
-    .quiz-explanation { margin-top: 12px; padding: 14px 16px; border-radius: var(--radius); font-size: 14px; display: none; line-height: 1.6; font-weight: 500; }
-    .quiz-explanation.show { display: block; animation: fadeIn 0.3s ease; }
-    .quiz-explanation.correct-exp { background: var(--success-light); color: #14532d; border-left: 4px solid var(--success); }
-    .quiz-explanation.wrong-exp { background: var(--danger-light); color: #7f1d1d; border-left: 4px solid var(--danger); }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
-
-    .page-footer { border-top: 1px solid var(--border); padding: 48px 0; margin-top: 48px; }
-    
-    @media (max-width: 768px) {
-      .funnel-stat { position: static; transform: none; display: inline-block; margin-top: 12px; }
-      h1 { font-size: 2.2em; }
-      .tower-grid { grid-template-columns: 1fr; gap: 12px; }
-      .dot-product { margin: 0 auto; transform: rotate(90deg); }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Designing a Recommendation System | System Design Notes</title>
+<meta name="description" content="A full design of a 'For You' video feed: requirements, estimates, the retrieval-ranking funnel, two-tower embeddings, approximate nearest-neighbour search, re-ranking for diversity, cold start, and the offline pipeline. With an embedding-space simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  #emb .item { stroke: var(--surface); stroke-width: 1.2; cursor: pointer; }
+  #emb .item:hover { stroke: var(--ink); }
+  #emb .item.liked { stroke: var(--ink); stroke-width: 2.5; }
+  #emb .rec { fill: none; stroke: var(--ink); stroke-width: 2; }
+  #emb .visited { fill: none; stroke: var(--muted); stroke-width: 1; opacity: .7; }
+  #emb .edge { stroke: var(--rule-strong); stroke-width: .7; }
+  #emb .user { fill: var(--ink); }
+  #emb .user-ring { fill: none; stroke: var(--ink); stroke-dasharray: 3 3; }
+  #emb .q-sweet { fill: var(--amber); } #emb .q-spicy { fill: var(--red); } #emb .q-green { fill: var(--green); } #emb .q-bake { fill: var(--violet); } #emb .q-quick { fill: var(--teal); }
+  .recs { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; font-size: .9rem; }
+  .recs li { margin: 0; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); display: flex; gap: 8px; align-items: center; }
+  .recs .sw { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .emb-wrap { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 760px) { .emb-wrap { grid-template-columns: 1fr; } }
+  .sw.q-sweet { background: var(--amber); } .sw.q-spicy { background: var(--red); } .sw.q-green { background: var(--green); } .sw.q-bake { background: var(--violet); } .sw.q-quick { background: var(--teal); }
+  .funnel { display: grid; gap: 6px; margin: 1.4rem 0; }
+  .funnel div { margin: 0 auto; padding: 10px 14px; border-radius: 8px; text-align: center; font-size: .92rem; }
+  .funnel b { font-family: var(--mono); }
+</style>
 </head>
-<body>
-<nav class="topnav">
-  <div class="container">
-    <a href="../index.html">&#127968; Home</a>
-    <span class="sep">&#8250;</span>
-    <a href="#">Real Systems</a>
-    <span class="sep">&#8250;</span>
-    <span>Video Recommendation</span>
-  </div>
-</nav>
+<body data-page="video-recommendation">
+<a class="skip" href="#main">Skip to the lesson</a>
 
-<header class="page-header">
-  <div class="container">
-    <div class="badges">
-      <span class="badge badge-system">Real World Architecture</span>
-      <span class="badge badge-topic">Machine Learning</span>
-      <span class="badge badge-time">&#9201; ~30 min read</span>
-    </div>
-    <h1>Designing a Video Recommendation System</h1>
-    <p class="page-subtitle">
-      How does YouTube know exactly what you want to watch at 2 AM? We are going to architect a scalable recommendation pipeline, moving from a naive SQL bottleneck to a modern Two-Tower Neural Network and Vector Database funnel.
-    </p>
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Real systems</a> / Lesson 9</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">09</div>
+  <div>
+    <p class="lesson-kicker">Real systems, lesson 9 of 10</p>
+    <h1>Designing a recommendation system</h1>
+    <p class="lesson-dek">The capstone: Crumb's "For You" feed, designed from scratch the way you'd do it in an interview. Out of two million recipe videos, choose the ten this person most wants to cook tonight, in under 200 milliseconds, for every user, every time they open the app.</p>
+    <ul class="lesson-facts">
+      <li><b>40 min</b> read</li>
+      <li>Uses every earlier lesson</li>
+      <li>You'll leave able to walk through a full design, from requirements to bottlenecks</li>
+    </ul>
   </div>
 </header>
 
-<div class="container">
-  <div class="meme-box">
-    <div class="meme-label">&#128269; LOOKS INSIDE</div>
-    <div class="meme-setup">Me: I just watched one 5-minute video on how to fix a leaky sink.</div>
-    <div class="meme-punchline">The Algorithm: "Understood. Here is a 4-hour documentary on the history of ancient Roman aqueducts and 14 videos of people building underground pools in the jungle." 🧱</div>
-  </div>
-
-  <nav class="toc">
-    <h3>&#128203; On this page</h3>
-    <ol>
-      <li><a href="#naive">1. The Naive Approach (And Why It Fails)</a></li>
-      <li><a href="#funnel">2. The Modern System: The Funnel Architecture</a></li>
-      <li><a href="#heuristics">3. Phase 1: Candidate Generation (Heuristics vs ML)</a></li>
-      <li><a href="#two-tower">4. Deep Dive: The Two-Tower Model</a></li>
-      <li><a href="#simulator">5. Interactive Vector Database Simulator (HNSW)</a></li>
-      <li><a href="#ranking">6. Phase 2: ML Ranking & The Clickbait Epidemic</a></li>
-      <li><a href="#cold-start">7. The Cold Start Problem</a></li>
-      <li><a href="#quiz">8. Architecture Quiz &#129514;</a></li>
-    </ol>
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">"Before you do"</a></li>
+        <li><a href="#requirements">Requirements</a></li>
+        <li><a href="#estimates">Estimates</a></li>
+        <li><a href="#funnel">The funnel</a></li>
+        <li><a href="#architecture">The architecture</a></li>
+        <li><a href="#embeddings">Embeddings and two towers</a></li>
+        <li><a href="#embsim">Simulator: taste space</a></li>
+        <li><a href="#ranking">Ranking: what are we optimising?</a></li>
+        <li><a href="#coldstart">Cold start and feedback loops</a></li>
+        <li><a href="#incident">Field report: YouTube</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
   </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>"Before you do"</h2>
+      <p class="lede">Crumb has two million recipe videos and two million people opening the app every day. The home screen still shows recipes from people you follow, newest first. Most of the catalogue is never seen by anyone.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#product</span><span class="when">Monday, 10:00</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>10:00</time></div><div class="say"><p>investor meeting went great. I said Crumb will know what you want to cook tonight before you do</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>10:02</time></div><div class="say"><p>Before I do, or before the user does?</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>10:02</time></div><div class="say"><p>yes</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>10:04</time></div><div class="say"><p>Whatever it is, it runs on every app open. That's 600 requests a second at dinner time, each one choosing from 2 million videos. Budget is 200 ms.</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>10:06</time></div><div class="say"><p>Then we can't score 2 million videos per request. We need a funnel. I'll write it up the way I'd answer it in an interview: requirements first.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="requirements">
+      <h2>Step 1: requirements</h2>
+      <p>Every good design starts by pinning down what "done" means. Here's Crumb's list, split the standard way.</p>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal">
+          <h4>Functional</h4>
+          <ul>
+            <li>Show a personalised feed of recipe videos when the app opens.</li>
+            <li>Learn from watches, likes, saves, skips and "cooked it" taps.</li>
+            <li>Include new videos and new creators, not just proven hits.</li>
+            <li>Respect hard filters: dietary settings, blocked creators, already-watched.</li>
+          </ul>
+        </div>
+        <div class="panel" data-tone="amber">
+          <h4>Non-functional</h4>
+          <ul>
+            <li>p99 under 200 ms for the feed request.</li>
+            <li>Highly available: if personalisation fails, fall back to popular recipes, never an empty screen.</li>
+            <li>Fresh: a new like should influence the feed within minutes.</li>
+            <li>Eventually consistent is fine. Nobody is harmed by a feed that's a minute stale (<a href="../1-fundamentals/7-cap-theorem.html#per-op">AP, per operation</a>).</li>
+          </ul>
+        </div>
+      </div>
+      <p>Saying out loud that this system can be eventually consistent and degrade gracefully is worth a lot in an interview. It tells the interviewer you know which guarantees cost money and which this product needs.</p>
+    </section>
+
+    <section id="estimates">
+      <h2>Step 2: estimates</h2>
+      <div class="math">daily active users        2,000,000
+feed opens per user/day  5            → 10M feed requests/day
+average                  10M ÷ 100,000 s       ≈ 100 requests/s
+peak (dinner, ~6×)                              ≈ 600 requests/s
+catalogue                2,000,000 videos, +20,000/day
+interaction events       ~40 per user/day      → 80M events/day ≈ 1,000/s</div>
+      <p>Two numbers drive the design. First, scoring 2 million videos with a model at 600 requests per second would be 1.2 billion model evaluations a second, which is out of the question. Second, 80 million events a day is a steady stream that needs its own pipeline. The first forces a funnel; the second forces an offline system.</p>
+    </section>
+
+    <section id="funnel">
+      <h2>Step 3: the funnel</h2>
+      <p>Every large recommender, from YouTube to TikTok to Netflix, uses the same shape: cheap methods narrow millions of candidates down to hundreds, then expensive methods order the hundreds carefully.</p>
+      <div class="funnel wide" aria-label="Funnel from 2 million videos to 10 shown">
+        <div class="n-soft" style="width:100%;background:var(--sunk);border:1px solid var(--rule)"><b>2,000,000</b> videos in the catalogue</div>
+        <div style="width:82%;background:var(--teal-soft);border:1px solid var(--teal)"><b>~1,500</b> candidates: <strong>retrieval</strong> from several sources, ~20 ms</div>
+        <div style="width:62%;background:var(--violet-soft);border:1px solid var(--violet)"><b>~1,000</b> after filtering: diet, blocked, already watched, ~5 ms</div>
+        <div style="width:44%;background:var(--amber-soft);border:1px solid var(--amber)"><b>~1,000 scored</b> by the <strong>ranking</strong> model, ~60 ms</div>
+        <div style="width:28%;background:var(--green-soft);border:1px solid var(--green)"><b>10</b> shown, after <strong>re-ranking</strong> for diversity and business rules</div>
+      </div>
+      <p>Retrieval uses several <em>candidate sources</em>, each cheap and each catching something different: recipes similar to what you've liked (embeddings, explained below), recipes from creators you follow, trending in your region, and a slice of fresh, unproven uploads. Mixing sources is a design choice in itself. It's how new creators get any exposure at all.</p>
+    </section>
+
+    <section id="architecture">
+      <h2>Step 4: the architecture</h2>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 420" role="img" aria-labelledby="ar">
+          <title id="ar">Online path: app, API gateway, feed service, candidate sources (ANN index, following, trending, fresh), feature store, ranking service, re-ranker, response. Offline path: events to Kafka, to data lake, to training jobs, producing the ranking model and embeddings, which build the ANN index.</title>
+          <defs>
+            <marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker>
+            <marker id="arat" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head-teal"/></marker>
+          </defs>
+          <text x="20" y="22" class="t-teal">ONLINE: every feed request, under 200 ms</text>
+          <rect x="20" y="40" width="80" height="44" rx="8" class="n-amber"/><text x="60" y="66" class="t-b mid">app</text>
+          <path d="M100 62 H 128" class="l-teal" marker-end="url(#arat)"/>
+          <rect x="132" y="40" width="100" height="44" rx="8" class="n-violet"/><text x="182" y="60" class="t-b mid">gateway</text><text x="182" y="76" class="t-s mid">+ balancer</text>
+          <path d="M232 62 H 260" class="l-teal" marker-end="url(#arat)"/>
+          <rect x="264" y="40" width="110" height="44" rx="8" class="n-teal"/><text x="319" y="60" class="t-b mid">feed service</text><text x="319" y="76" class="t-s mid">orchestrates</text>
+          <rect x="420" y="30" width="130" height="30" rx="6" class="n"/><text x="485" y="50" class="t-s mid">ANN vector index</text>
+          <rect x="420" y="64" width="62" height="30" rx="6" class="n"/><text x="451" y="84" class="t-s mid">following</text>
+          <rect x="488" y="64" width="62" height="30" rx="6" class="n"/><text x="519" y="84" class="t-s mid">trending</text>
+          <rect x="420" y="98" width="130" height="30" rx="6" class="n"/><text x="485" y="118" class="t-s mid">fresh uploads</text>
+          <path d="M374 56 L 416 46 M374 62 L 416 78 M374 70 L 416 112" class="l"/>
+          <text x="485" y="146" class="t-m mid">1. retrieve ~1,500</text>
+          <rect x="590" y="40" width="150" height="44" rx="8" class="n"/><text x="665" y="60" class="t-b mid">feature store</text><text x="665" y="76" class="t-s mid">user + video features</text>
+          <rect x="590" y="110" width="150" height="44" rx="8" class="n-amber"/><text x="665" y="130" class="t-b mid">ranking service</text><text x="665" y="146" class="t-s mid">2. score ~1,000</text>
+          <path d="M665 84 V 106" class="l" marker-end="url(#ara)"/>
+          <path d="M550 80 C 570 80, 570 128, 586 128" class="l" marker-end="url(#ara)"/>
+          <rect x="590" y="180" width="150" height="44" rx="8" class="n-green"/><text x="665" y="200" class="t-b mid">re-ranker</text><text x="665" y="216" class="t-s mid">3. diversify → 10</text>
+          <path d="M665 154 V 176" class="l" marker-end="url(#ara)"/>
+          <path d="M590 202 C 400 202, 330 160, 322 88" class="l-teal" marker-end="url(#arat)"/>
+          <rect x="132" y="150" width="200" height="40" rx="8" class="n-soft"/><text x="232" y="168" class="t-s mid">fallback: cached popular feed</text><text x="232" y="182" class="t-s mid">(if anything above times out)</text>
+          <path d="M20 250 H 740" class="l-faint dash"/>
+          <text x="20" y="276" class="t-amber">OFFLINE: continuous and batch, minutes to hours</text>
+          <rect x="20" y="296" width="110" height="44" rx="8" class="n"/><text x="75" y="316" class="t-b mid">event log</text><text x="75" y="332" class="t-s mid">watch, like</text>
+          <path d="M60 84 C 40 160, 40 250, 60 292" class="l dash" marker-end="url(#ara)"/>
+          <path d="M130 318 H 158" class="l" marker-end="url(#ara)"/>
+          <rect x="162" y="296" width="100" height="44" rx="8" class="n"/><text x="212" y="322" class="t-b mid">Kafka</text>
+          <path d="M262 318 H 290" class="l" marker-end="url(#ara)"/>
+          <rect x="294" y="296" width="110" height="44" rx="8" class="n"/><text x="349" y="316" class="t-b mid">data lake</text><text x="349" y="332" class="t-s mid">object storage</text>
+          <path d="M404 318 H 432" class="l" marker-end="url(#ara)"/>
+          <rect x="436" y="296" width="120" height="44" rx="8" class="n-violet"/><text x="496" y="316" class="t-b mid">training jobs</text><text x="496" y="332" class="t-s mid">daily + hourly</text>
+          <path d="M556 310 C 600 300, 640 290, 650 228" class="l" marker-end="url(#ara)"/><text x="610" y="276" class="t-s">new model</text>
+          <path d="M496 296 C 496 220, 485 180, 485 132" class="l" marker-end="url(#ara)"/><text x="478" y="214" class="t-s end">new embeddings →</text><text x="478" y="228" class="t-s end">rebuild index</text>
+          <path d="M212 340 C 212 390, 665 400, 665 228" class="l dash" marker-end="url(#ara)"/><text x="420" y="404" class="t-s mid">streaming features (recent likes) → feature store, within minutes</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> Two systems sharing one purpose. The online path must be fast and always answer; the offline path can be slow but must be correct. Almost every concept in this course appears somewhere in this picture.</figcaption>
+      </figure>
+      <p>Where earlier lessons show up:</p>
+      <ul>
+        <li><strong>Fan-out and tail latency</strong> (<a href="../1-fundamentals/5-latency-throughput.html">lesson 5</a>): the feed service calls four candidate sources in parallel, with a deadline. A slow source is dropped, not waited for.</li>
+        <li><strong>Graceful degradation</strong> (<a href="../1-fundamentals/6-fault-tolerance.html#degrade">lesson 6</a>): if ranking fails, serve the cached popular feed. Never an empty screen.</li>
+        <li><strong>Storage choices</strong> (<a href="../1-fundamentals/1-storage.html">lesson 1</a>): events in object storage, features in a key-value store, the embedding index in memory.</li>
+        <li><strong>Partitioning</strong> (<a href="../databases/1-consistent-hashing.html">lesson 8</a>): the feature store is sharded by user ID with consistent hashing.</li>
+      </ul>
+    </section>
+
+    <section id="embeddings">
+      <h2>Embeddings and the two-tower model</h2>
+      <p>The cleverest part of retrieval is finding "recipes like the ones you like" among two million without comparing against all of them. The trick is to turn both users and recipes into <strong>embeddings</strong>: lists of numbers (vectors, typically 64 to 256 of them) placed so that similar things end up close together.</p>
+      <p>A <strong>two-tower model</strong> learns these. One neural network (the user tower) turns a user's history and context into a vector. Another (the item tower) turns a recipe's content and stats into a vector in the same space. Training pushes the two vectors together when a user watched a recipe to the end, and apart when they skipped it. After training, "will this user like this recipe?" becomes a geometry question: how close are their vectors?</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 220" role="img" aria-labelledby="tt">
+          <title id="tt">Two towers. User features go through the user tower to a user vector. Recipe features go through the recipe tower to a recipe vector. The score is the dot product of the two.</title>
+          <defs><marker id="tta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="30" width="170" height="64" rx="8" class="n-soft"/><text x="105" y="54" class="t-s mid">recent watches, saves,</text><text x="105" y="70" class="t-s mid">diet, time of day,</text><text x="105" y="86" class="t-s mid">region</text>
+          <rect x="20" y="126" width="170" height="64" rx="8" class="n-soft"/><text x="105" y="150" class="t-s mid">title, ingredients,</text><text x="105" y="166" class="t-s mid">cuisine, cook time,</text><text x="105" y="182" class="t-s mid">video frames</text>
+          <path d="M190 62 H 236" class="l" marker-end="url(#tta)"/><path d="M190 158 H 236" class="l" marker-end="url(#tta)"/>
+          <rect x="240" y="30" width="150" height="64" rx="8" class="n-teal"/><text x="315" y="58" class="t-b mid">user tower</text><text x="315" y="76" class="t-s mid">neural network</text>
+          <rect x="240" y="126" width="150" height="64" rx="8" class="n-amber"/><text x="315" y="154" class="t-b mid">recipe tower</text><text x="315" y="172" class="t-s mid">neural network</text>
+          <path d="M390 62 H 436" class="l" marker-end="url(#tta)"/><path d="M390 158 H 436" class="l" marker-end="url(#tta)"/>
+          <rect x="440" y="44" width="150" height="36" rx="6" class="n"/><text x="515" y="67" class="t mid">[0.12, −0.8, …]</text>
+          <rect x="440" y="140" width="150" height="36" rx="6" class="n"/><text x="515" y="163" class="t mid">[0.09, −0.7, …]</text>
+          <path d="M590 62 C 630 62, 630 100, 650 104 M590 158 C 630 158, 630 116, 650 112" class="l"/>
+          <circle cx="672" cy="108" r="22" class="n-green"/><text x="672" y="113" class="t-b mid">·</text>
+          <text x="672" y="150" class="t-m mid">dot product</text><text x="672" y="166" class="t-m mid">= affinity</text>
+          <text x="515" y="205" class="t-s mid">recipe vectors are computed offline for all 2M recipes and indexed</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> The key property: the towers never see each other's input. So all 2 million recipe vectors can be computed ahead of time, and only the user vector is computed per request. Retrieval then becomes "find the recipe vectors nearest to this user vector".</figcaption>
+      </figure>
+      <p>Finding the exact nearest neighbours means comparing against all 2 million vectors: about 250 million multiply-adds at 128 dimensions, per request. Instead, systems use <strong>approximate nearest neighbour</strong> (ANN) indexes such as HNSW, a layered graph where each vector links to its neighbours and a search greedily walks toward the query. It typically finds 95–99% of the true nearest neighbours while looking at a tiny fraction of the vectors. Libraries like FAISS and ScaNN, and vector databases like Milvus or pgvector, implement this.</p>
+    </section>
+
+    <section id="embsim">
+      <h2>Simulator: taste space</h2>
+      <div class="sim" id="embsim-box">
+        <div class="sim-head">
+          <h3>300 recipes in a two-dimensional taste space</h3>
+          <p>Real embeddings have ~128 dimensions; two are enough to see the idea. Colours are cuisines. The black dot is you. Click recipes to like them; your vector moves toward what you like. Outlined recipes are your top 5.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> graph search only looks at a fraction of recipes. Will its top 5 match the exact top 5?</p>
+        <div class="sim-stage">
+          <div class="emb-wrap">
+            <svg id="emb" viewBox="0 0 440 340" role="img" aria-label="Scatter of recipes in a two-dimensional taste space with your position and your top recommendations."></svg>
+            <div>
+              <h4 style="margin-top:0">Your top 5</h4>
+              <ol class="recs" id="emb-recs"></ol>
+            </div>
+          </div>
+        </div>
+        <div class="sim-controls">
+          <div class="seg" id="emb-search" role="group" aria-label="Search method">
+            <button type="button" data-value="exact" aria-pressed="true">Exact: compare all</button>
+            <button type="button" data-value="graph" aria-pressed="false">Graph search (HNSW-style)</button>
+          </div>
+          <div class="seg" id="emb-div" role="group" aria-label="Re-ranking">
+            <button type="button" data-value="off" aria-pressed="true">No re-ranking</button>
+            <button type="button" data-value="on" aria-pressed="false">Diversity re-ranking</button>
+          </div>
+          <button class="btn" type="button" id="emb-reset">New user (cold start)</button>
+        </div>
+        <div class="sim-readout">
+          <div><span>Distance computations</span><b id="emb-cmp">–</b></div>
+          <div><span>Matches exact top 5</span><b id="emb-recall">–</b></div>
+          <div><span>Cuisines in top 5</span><b id="emb-cuis">–</b></div>
+          <div><span>Likes</span><b id="emb-likes">0</b></div>
+        </div>
+        <div class="challenge" id="emb-ch1"><span class="challenge-mark"></span><div><b>Challenge 1: train your taste.</b> Like 3 recipes from the red (spicy) cluster and get all 5 recommendations to be red.</div></div>
+        <div class="challenge" id="emb-ch2"><span class="challenge-mark"></span><div><b>Challenge 2: search less, lose little.</b> With graph search, match at least 4 of the exact top 5 while computing fewer than 20% of the distances.</div></div>
+        <div class="challenge" id="emb-ch3"><span class="challenge-mark"></span><div><b>Challenge 3: escape the bubble.</b> Turn on diversity re-ranking and get at least 3 cuisines into your top 5.</div></div>
+      </div>
+      <p>The cold-start button shows the classic problem: a brand-new user sits at the centre of taste space with no history, and gets a bland average of everything. Real systems handle this with an onboarding question ("what do you like to cook?"), popularity in the user's region, and fast learning from the first few interactions.</p>
+    </section>
+
+    <section id="ranking">
+      <h2>Ranking: what exactly are we optimising?</h2>
+      <p>Retrieval finds roughly relevant candidates. Ranking orders them precisely, using a heavier model (often gradient-boosted trees or a deep network) with hundreds of features: the user's recent behaviour, the recipe's stats, the time of day, the device, how the user responded to similar recipes. This is where most of the quality comes from, and where the most important decision lives: <strong>the label</strong>.</p>
+      <div class="grid-3">
+        <div class="panel" data-tone="red"><span class="tag">optimise clicks</span><p>Rewards thumbnails and titles that get tapped. Produces clickbait: "you won't believe this pasta trick". Users tap, feel cheated, leave.</p></div>
+        <div class="panel" data-tone="amber"><span class="tag">optimise watch time</span><p>Better: rewards videos people actually watch. But it favours long videos, and can reward compulsive scrolling over satisfaction.</p></div>
+        <div class="panel" data-tone="green"><span class="tag">blend of signals</span><p>What Crumb chose: predicted watch-through, save, and "I cooked this" taps, weighted together. Closer to "was this genuinely useful tonight?"</p></div>
+      </div>
+      <p>The final step, <strong>re-ranking</strong>, applies things no single-item score captures: don't show five recipes from the same creator, mix cuisines (the diversity setting in the simulator, usually done with an algorithm like Maximal Marginal Relevance), respect hard rules, and reserve a slot or two for exploration.</p>
+    </section>
+
+    <section id="coldstart">
+      <h2>Cold start and feedback loops</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal">
+          <h4>New users</h4>
+          <p>No history, so no useful user vector. Use onboarding choices, regional popularity and the context you do know (time of day, device language). Update the user vector after every interaction for the first session, not once a day.</p>
+        </div>
+        <div class="panel" data-tone="violet">
+          <h4>New recipes</h4>
+          <p>No watches yet, so collaborative signals are empty. The item tower helps here: it computes an embedding from content (title, ingredients, video frames), so a new recipe lands near similar old ones immediately. Add guaranteed exploration traffic so it can earn real signals.</p>
+        </div>
+      </div>
+      <p>There's a subtler trap. The model learns from what users did with what <em>it chose to show them</em>. Recipes it never shows never get a chance to prove themselves, so it shows them even less. Left alone, this <strong>feedback loop</strong> narrows the feed and starves new creators. Standard countermeasures: a small, deliberate exploration budget (multi-armed bandits are the principled version), logging what was shown as well as what was clicked, and correcting for position bias (items at the top get clicked more because they're at the top).</p>
+    </section>
+
+    <section id="incident">
+      <h2>From the field</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">PUBLISHED SYSTEM DESIGN</span>
+          <h3>YouTube's two-stage recommender</h3>
+          <span class="incident-date">RecSys 2016</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Corpus</dt><dd>Millions of videos</dd></div>
+          <div><dt>Stage 1 output</dt><dd>Hundreds of candidates</dd></div>
+          <div><dt>Stage 2</dt><dd>Deep ranking network</dd></div>
+          <div><dt>Training target</dt><dd>Expected watch time</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>In <em>Deep Neural Networks for YouTube Recommendations</em>, Paul Covington, Jay Adams and Emre Sargin described the system behind YouTube's homepage. It's the template much of the industry adopted, and it maps almost exactly onto Crumb's design:</p>
+          <ul>
+            <li><strong>Candidate generation:</strong> a neural network that learns user and video embeddings from watch history and searches, and serves candidates with a nearest-neighbour search, cutting millions of videos to hundreds.</li>
+            <li><strong>Ranking:</strong> a second, richer network scores those hundreds using many more features, including how the user has interacted with the video's channel and how many times the video has already been shown to them.</li>
+            <li><strong>The label matters:</strong> the paper describes ranking by expected watch time rather than click probability, explicitly because optimising clicks promotes deceptive videos that users don't finish.</li>
+            <li><strong>Freshness:</strong> they added the age of each training example as a feature, so the model could learn that users prefer fresh content, rather than being biased toward the past.</li>
+          </ul>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> the architecture (funnel, two stages, embeddings plus ANN) is now standard and well understood. The decisions that make or break a recommender are the objective you train on and how you avoid feedback loops.</p>
+        <p class="incident-src">Source: Covington, Adams and Sargin, "Deep Neural Networks for YouTube Recommendations", ACM RecSys 2016.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="1" data-unit="GB">
+        <h3>Will the embedding index fit in memory?</h3>
+        <p>Crumb has 2 million recipes. Each embedding has 128 dimensions, stored as 4-byte floats. How much memory do the raw vectors need?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">per recipe:   128 × 4 bytes        = 512 bytes
+all recipes:  2,000,000 × 512 B    = 1,024,000,000 B ≈ 1 GB</div>
+            <p>About 1 GB, plus maybe 50–100% more for the HNSW graph's links. That fits comfortably in memory on one ordinary server, so the index can be replicated to every retrieval server with no sharding at all. Even at 100 million items you'd be at about 50 GB, often fine on one large machine, or compressed with product quantisation to a fraction of that. Doing this sum early stops you from designing a distributed vector database you don't need.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Training two towers with in-batch negatives <small>retrieval training</small></summary>
+        <div class="deep-body">
+          <p>Positives are easy: (user, recipe they watched to the end). Negatives are harder; you can't score every non-watched recipe. A common trick is in-batch negatives: in a batch of 1,024 (user, recipe) pairs, each user's positive recipe is treated as a negative for the other 1,023 users. It's cheap and effective, but popular items appear as negatives more often, so a correction for item frequency is usually applied.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Training-serving skew and feature stores <small>consistency</small></summary>
+        <div class="deep-body">
+          <p>If "number of recipes saved this week" is computed one way in the training pipeline and slightly differently in the online service, the model sees different inputs in production than it learned from, and quietly performs worse. A feature store defines each feature once and serves it both ways: historical values for training, fresh values for serving. Logging the exact features used at serving time, then training on those logs, eliminates the skew entirely.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Measuring success <small>offline vs online</small></summary>
+        <div class="deep-body">
+          <p>Offline metrics (recall@k for retrieval, AUC or NDCG for ranking) on held-out data are fast and cheap, and only loosely predict real impact. The final word is an online A/B test: show the new model to a random 5% of users and compare long-term metrics (recipes cooked, retention), not just immediate clicks. Many teams have shipped a model that won offline and lost online.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>When the recommender is down <small>degradation</small></summary>
+        <div class="deep-body">
+          <p>Precompute a "popular in your region" feed every few minutes and keep it in a cache. If retrieval or ranking times out, serve that. Also precompute a personalised feed for each active user every hour as a second fallback. The live system then only makes the feed <em>better</em>; it's never the only thing standing between the user and an empty screen.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: one feed request</h2>
+<pre class="code" data-lang="python">async def for_you(user_id, deadline):
+    user = await features.user(user_id, timeout=deadline.remaining() * 0.2)
+    if user is None:
+        return await popular_cache.get(region_of(user_id))      # degrade, never fail
+
+    user_vec = user_tower(user)                                   # ~2 ms on CPU
+
+    # 1. Retrieval: several sources in parallel, each allowed to miss the deadline.
+    sources = await gather_within(deadline, [
+        ann_index.search(user_vec, k=800),                        # HNSW, ~5 ms
+        following.recent(user_id, k=300),
+        trending.in_region(user.region, k=300),
+        fresh.sample(k=100),                                      # exploration
+    ])
+    candidates = dedupe(chain(*sources))
+
+    # 2. Filter: hard rules before spending model time.
+    candidates = [c for c in candidates
+                  if diet_ok(c, user) and c.id not in user.watched and c.creator not in user.blocked]
+
+    # 3. Rank: one batched model call over ~1,000 items.
+    scores = ranker.predict(batch_features(user, candidates))
+
+    # 4. Re-rank for diversity (MMR) and return 10.
+    return mmr(candidates, scores, k=10, diversity=0.3)</pre>
+      <p>Every line maps to a box in Figure 1, and every external call has a deadline and a fallback. That's the shape interviewers are hoping to see: not an ML algorithm, but a system that stays fast and keeps answering when its parts misbehave.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <p>"Design YouTube recommendations" or "design a news feed" is a classic question. A strong answer runs in this order, out loud:</p>
+      <ol>
+        <li>Requirements, functional and non-functional, including what you're optimising for.</li>
+        <li>Estimates: QPS, catalogue size, events per day. Conclude that you need a funnel.</li>
+        <li>High-level design: retrieval → filter → rank → re-rank, plus the offline pipeline.</li>
+        <li>Deep dive on one or two parts the interviewer cares about: embeddings and ANN, ranking features, or the data pipeline.</li>
+        <li>Bottlenecks and failure modes: tail latency, fallbacks, cold start, feedback loops.</li>
+      </ol>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"We can't score 2M items per request, so a two-stage funnel."</li><li>"Item embeddings are precomputed; only the user tower runs online."</li><li>"I'd optimise for completed cooks, not clicks, to avoid clickbait."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Spending 30 minutes on neural network layers and none on serving.</li><li>No fallback when the model service is slow.</li><li>Ignoring cold start and feedback loops.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">Why use a retrieval stage at all, instead of scoring every video with the ranking model?</p>
+          <div class="q-options">
+            <button data-why="Ranking models are usually more accurate, not less. The issue is cost.">The ranking model isn't accurate enough on its own.</button>
+            <button data-why="At 600 requests/s, scoring 2M videos each time means over a billion model evaluations per second. Retrieval cheaply cuts candidates to about a thousand.">Scoring millions of items per request is far too slow and expensive.</button>
+            <button data-why="Both stages can use machine learning; that's not the reason.">Retrieval doesn't need machine learning.</button>
+            <button data-why="Retrieval output is usually more varied, but the core reason is cost.">To make results more random.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">What property of the two-tower model makes fast retrieval possible?</p>
+          <div class="q-options">
+            <button data-why="Accuracy isn't what enables speed here.">It's more accurate than other models.</button>
+            <button data-why="Two towers usually run on CPU fine; hardware isn't the point.">It runs on GPUs.</button>
+            <button data-why="Embeddings are dense vectors, not keyword matches.">It matches keywords in recipe titles.</button>
+            <button data-why="Recipe vectors don't depend on the user, so they're computed ahead of time and indexed. Per request, you compute one user vector and do a nearest-neighbour search.">The item tower never sees user data, so all item vectors can be precomputed and indexed.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">A model trained to maximise clicks starts recommending misleading thumbnails. What's the fix?</p>
+          <div class="q-options">
+            <button data-why="Change the objective to something closer to real value, like watch-through, saves or 'cooked it', as YouTube's paper did with watch time.">Train on a label closer to real satisfaction, such as watch-through or saves.</button>
+            <button data-why="More data with the same objective just learns the same bias better.">Train on more click data.</button>
+            <button data-why="A bigger model optimising the same objective finds even better clickbait.">Use a larger model.</button>
+            <button data-why="Retrieval isn't where the objective is decided.">Remove the retrieval stage.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">A recipe uploaded five minutes ago has no views. How can it appear in anyone's feed?</p>
+          <div class="q-options">
+            <button data-why="Waiting for views that can't happen without exposure is exactly the cold-start trap.">It can't, until it has enough views.</button>
+            <button data-why="Retraining doesn't give it interaction data; nobody has seen it yet.">Retrain the whole model every five minutes.</button>
+            <button data-why="The item tower embeds it from content, placing it near similar recipes, and an exploration slot guarantees it some exposure to earn real signals.">Embed it from its content so it lands near similar recipes, and give it some exploration traffic.</button>
+            <button data-why="That would flood feeds with untested content.">Put every new upload at the top of every feed.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">The ranking service times out during a spike. What should users see?</p>
+          <div class="q-options">
+            <button data-why="An error page is the worst outcome for a feature that has a perfectly good fallback.">An error asking them to try again.</button>
+            <button data-why="Graceful degradation: a precomputed popular (or hourly personalised) feed keeps the screen useful while ranking recovers.">A cached popular or precomputed feed, so the screen is never empty.</button>
+            <button data-why="Infinite spinners are the same as an error, only slower.">A loading spinner until ranking recovers.</button>
+            <button data-why="Retrieval output is unfiltered; it may include blocked creators or watched videos.">The raw, unfiltered retrieval candidates.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>For You, at 6 p.m.</h2>
+        <ul>
+          <li>A four-source retrieval stage, an HNSW index of 2 million recipe embeddings replicated on every retrieval server, a gradient-boosted ranker, and MMR re-ranking. p99: 140 ms.</li>
+          <li>The ranking label blends watch-through, saves and "I cooked this" taps. Clickbait thumbnails stopped winning within a week.</li>
+          <li>5% of feed slots go to exploration, and new creators get their first thousand views from it.</li>
+          <li>Fallbacks at every stage: precomputed feeds per user each hour, popular-by-region every five minutes.</li>
+          <li>The cofounder's investor deck now says "Crumb knows what you want to cook tonight." Moazzam let it slide. It's mostly true.</li>
+        </ul>
+        <p class="next-hook">That's the course so far: from one laptop under a desk to a multi-region system with a recommender, and every decision along the way. More lessons are in progress: caching patterns, message queues, DNS and CDNs, and rate limiting. Crumb has more to break.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../databases/1-consistent-hashing.html"><span>Previous lesson</span><b>Consistent hashing</b></a>
+        <a class="next" href="../index.html#course"><span>You've finished the course</span><b>Back to the course map</b></a>
+      </nav>
+    </section>
+  </main>
 </div>
 
-<!-- SECTION 1: THE NAIVE APPROACH -->
-<section id="naive">
-  <div class="container">
-    <p class="section-label">The Bottleneck</p>
-    <h2>1. The Naive Approach (And Why It Fails)</h2>
-    <p>Let's imagine we want to find the perfect video for a user. The simplest approach is to build a Machine Learning (ML) model that takes in a <code>[User Profile]</code> and a <code>[Video Metadata]</code>, and outputs a match percentage[cite: 11].</p>
-    
-    <div class="code-block" style="max-width: 500px;">
-      <div class="code-header"><span class="code-lang">Naive Logic</span></div>
-      <pre class="code-content">
-Video_1 Match: 93% <span class="tok-cmt">[cite: 14]</span>
-Video_2 Match: 83% <span class="tok-cmt">[cite: 14]</span>
-Video_3 Match:  2% <span class="tok-cmt">[cite: 14]</span>
-...
-<span class="tok-cmt"># Sort descending, show top 10 to user</span></pre>
-    </div>
-
-    <p><strong>The Catastrophic Flaw:</strong> Scale. We have billions of videos on the platform[cite: 14]. If our heavy ML model takes just <strong>1 millisecond</strong> to score a single video, evaluating 1 billion videos for a single user would take <strong>11.5 days</strong> of compute time[cite: 14] just to load their homepage!</p>
-    
-    <div class="meme-box" style="margin-top:24px;">
-      <div class="meme-label">&#128640; SYSTEM DESIGN REALITY</div>
-      <div class="meme-setup">Bro tried to run a 50-layer neural network sequentially on 10 billion database rows while the user was waiting for the page to load.</div>
-      <div class="meme-punchline">The AWS Bill arrived. Chat, is he cooked? -10,000 aura. 📉</div>
-    </div>
-
-    <div class="callout danger">
-      <span class="callout-icon">&#9888;&#65039;</span>
-      <div>
-        Running a deep neural network on billions of videos requires an insane amount of resources[cite: 14]. Doing this in real-time is physically impossible unless you possess a "data center the size of a state"[cite: 14]. We need a better way.
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 2: THE FUNNEL -->
-<section id="funnel">
-  <div class="container">
-    <p class="section-label">Modern System Design</p>
-    <h2>2. The Modern System: The Funnel</h2>
-    <p>To solve the bottleneck, modern systems (like YouTube, TikTok, and Netflix) split the recommendation engine into a multi-stage funnel[cite: 8]. We trade absolute precision at the top for blazing speed, and save the heavy ML for the very bottom[cite: 8].</p>
-
-    <div class="funnel-container">
-      <div class="funnel-step wide">
-        <div class="funnel-title">1. Candidate Generation</div>
-        <div class="funnel-desc">Extremely fast, lightweight algorithms that trim billions of videos down to a few hundred. High recall, low precision[cite: 8].</div>
-        <div class="funnel-stat">1,000,000,000 &#8594; 1,000</div>
-      </div>
-      <div class="funnel-arrow">&#8595;</div>
-      
-      <div class="funnel-step medium">
-        <div class="funnel-title">2. ML Ranking</div>
-        <div class="funnel-desc">The heavy, precise Neural Network. It scores the remaining 1,000 videos to find the perfect matches[cite: 8].</div>
-        <div class="funnel-stat">1,000 &#8594; 50</div>
-      </div>
-      <div class="funnel-arrow">&#8595;</div>
-
-      <div class="funnel-step narrow">
-        <div class="funnel-title">3. Re-Ranking</div>
-        <div class="funnel-desc">Final business logic. Removes clickbait, ensures diversity (so you don't get 50 identical videos), and inserts Ads[cite: 8].</div>
-        <div class="funnel-stat">50 &#8594; Top 10 UI</div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 3: HEURISTICS -->
-<section id="heuristics">
-  <div class="container">
-    <p class="section-label">Phase 1 Deep Dive</p>
-    <h2>3. Phase 1: Candidate Generation (Heuristics)</h2>
-    <p>How do we instantly filter billions of videos down to 1,000 without using heavy ML? We use simple ideas, also known as <strong>Heuristics</strong>[cite: 8, 9].</p>
-    
-    <div class="callout tip">
-      <span class="callout-icon">&#128161;</span>
-      <div>
-        <strong>The "MrBeast" Heuristic:</strong> The simple idea that if a user is subscribed to MrBeast, there is a very high chance they want to watch MrBeast's new video[cite: 8]. We don't need AI to figure that out, we just need a database query[cite: 9].
-      </div>
-    </div>
-
-    <p>We generate candidates using multiple fast, parallel database queries[cite: 9]:</p>
-    <ul style="padding-left: 20px; margin-bottom: 24px; font-weight: 500;">
-      <li><strong>Content-Based:</strong> <code>SELECT * FROM videos WHERE channel_id IN (User Subscriptions)</code>[cite: 8]</li>
-      <li><strong>Trending:</strong> <code>SELECT * FROM videos WHERE status = 'Trending' LIMIT 100</code>[cite: 8]</li>
-      <li><strong>Collaborative Filtering:</strong> Finding "Videos watched by similar users"[cite: 9]. (e.g., User A and User B both watch Tech videos. User B watched a new keyboard review. Recommend it to User A).</li>
-    </ul>
-    
-    <p>While database queries are great, the modern industry standard for finding "Similar videos to what I liked"[cite: 9] is shifting entirely to <strong>Vector Embeddings</strong>.</p>
-  </div>
-</section>
-
-<!-- SECTION 4: TWO TOWER MODEL -->
-<section id="two-tower">
-  <div class="container">
-    <p class="section-label">Going One Step Further</p>
-    <h2>4. Embeddings & The Two-Tower Model</h2>
-    <p>Machine Learning models cannot "watch" a video or "interview" a user. They only understand arrays of numbers. An <strong>embedding</strong> is a process that compresses the "meaning" of a video (its title, tags, thumbnail) into an array of floats (e.g., <code>[0.9, 1.5, -2.8]</code>)[cite: 9, 10].</p>
-    
-    <p>To do this at scale, companies use a <strong>Two-Tower Neural Network</strong>:</p>
-
-    <div class="tower-grid">
-      <div class="tower">
-        <div class="tower-title">User Tower</div>
-        <div class="nn-layer">Input: Watch History, Age, Search Tokens</div>
-        <div class="nn-layer dense">Dense Layer</div>
-        <div class="nn-layer dense">Dense Layer</div>
-        <div class="nn-layer embedding">User Embedding<br><code>[0.8, -1.2, 3.4]</code></div>
-      </div>
-      
-      <div class="dot-product">✖</div>
-
-      <div class="tower">
-        <div class="tower-title">Video Tower</div>
-        <div class="nn-layer">Input: Video Title, Tags, Category, Age</div>
-        <div class="nn-layer dense">Dense Layer</div>
-        <div class="nn-layer dense">Dense Layer</div>
-        <div class="nn-layer embedding">Video Embedding<br><code>[1.0, 0.9, -0.2]</code></div>
-      </div>
-    </div>
-
-    <p>Because they are just coordinates in space, we can plot them mathematically. The <strong>Dot Product</strong> of the User Embedding and the Video Embedding gives us a similarity score. Videos that are conceptually similar (pets) physically group together in the vector space, while unrelated videos (chess) are pushed far away[cite: 9].</p>
-  </div>
-</section>
-
-<!-- SECTION 5: VECTOR SIMULATOR -->
-<section id="simulator">
-  <div class="container">
-    <p class="section-label">Interactive Architecture</p>
-    <h2>5. Vector Databases & Nearest Neighbors</h2>
-    <p>Once we turn billions of videos into embeddings, we store them in a specialized <strong>Vector Database</strong> (like Pinecone, Milvus, or pgvector)[cite: 10].</p>
-    
-    <p>Traditional SQL databases are terrible at finding "points close to other points in 768-dimensional space." Vector databases are built specifically for this[cite: 10]. They use Hierarchical algorithms (like <strong>HNSW</strong> - Hierarchical Navigable Small World) to index the space, allowing them to find the "Nearest Neighbors" blazingly fast[cite: 10].</p>
-
-    <div class="sim-container">
-      <h3 style="margin-bottom: 8px; color: #0f172a; display: flex; align-items: center; gap: 8px;">
-        <span style="font-size: 24px;">🎯</span> Hierarchical Nearest Neighbor (HNSW) Simulator
-      </h3>
-      <p style="font-size: 14px; color: #475569; margin-bottom: 24px; font-weight: 500;">Click anywhere in the vector space below to represent a <strong>User Query</strong>. The database will instantly calculate geometric distances and return the <strong>Top 3 Nearest Neighbors</strong> to your coordinates[cite: 10].</p>
-
-      <div class="vector-space" id="vector-space">
-        <div class="grid-lines"></div>
-        <div class="axis-x"></div>
-        <div class="axis-y"></div>
-        <div class="search-ring" id="search-ring"></div>
-        <!-- Points generated by JS -->
-      </div>
-
-      <div class="legend">
-        <div class="legend-item"><div class="legend-dot" style="background: #f59e0b; box-shadow: 0 1px 3px rgba(0,0,0,0.2);"></div> Cat Videos[cite: 9]</div>
-        <div class="legend-item"><div class="legend-dot" style="background: #3b82f6; box-shadow: 0 1px 3px rgba(0,0,0,0.2);"></div> Dog Videos[cite: 9]</div>
-        <div class="legend-item"><div class="legend-dot" style="background: #ef4444; box-shadow: 0 1px 3px rgba(0,0,0,0.2);"></div> Chess Matches[cite: 9]</div>
-      </div>
-      
-      <div style="margin-top: 24px; padding: 12px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; font-family: monospace; font-size: 13px; color: #475569; text-align: center; font-weight: 600;" id="sim-output">
-        Waiting for user query... Click the graph!
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 6: RANKING -->
-<section id="ranking">
-  <div class="container">
-    <p class="section-label">Phase 2</p>
-    <h2>6. ML Ranking & The Clickbait Epidemic</h2>
-    <p>Once our Candidate Generation funnel (Heuristics + Vector DB) returns ~1,000 highly relevant videos, we finally pass them to the heavy ML Ranking model[cite: 8].</p>
-    
-    <p>This model evaluates hundreds of dense features to assign a final score:</p>
-    <ul style="padding-left: 20px; margin-bottom: 24px; font-weight: 500;">
-      <li><strong>User Context:</strong> Is it 9 AM on a Tuesday (show educational content), or 11 PM on a Friday (show entertainment)?</li>
-      <li><strong>Video Metadata:</strong> How fresh is the video? What is its historical Click-Through Rate (CTR)?</li>
-    </ul>
-
-    <div class="callout warning">
-      <span class="callout-icon">&#9888;&#65039;</span>
-      <div>
-        <strong>The Clickbait Problem:</strong> In the early 2010s, YouTube's objective function was purely optimized to maximize "Clicks". Creators realized this and started exploiting the algorithm with wildly misleading thumbnails and ALL CAPS TITLES. <br><br>
-        To fix this, modern ranking models optimize for <strong>Expected Watch Time</strong> and post-video <strong>Survey Satisfaction</strong> to ensure long-term user retention, heavily penalizing videos where users click and immediately bounce.
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- SECTION 7: COLD START -->
-<section id="cold-start">
-  <div class="container">
-    <p class="section-label">Edge Cases</p>
-    <h2>7. The Cold Start Problem</h2>
-    <p>What happens when a new creator uploads a video? It has 0 views, 0 clicks, and 0 watch time. The ML Ranking model has no historical data to score it with.</p>
-
-    <div class="meme-box" style="margin-top:16px; margin-bottom: 24px;">
-      <div class="meme-label">&#127918; NEW CREATOR EXPERIENCE</div>
-      <div class="meme-setup">New YouTuber uploading their first Minecraft let's play, expecting the algorithm to push it to millions.</div>
-      <div class="meme-punchline">The ML Algorithm holding a spatula: "Just put the fries in the bag bro." 🍟</div>
-    </div>
-
-    <p>To solve the <strong>Cold Start Problem</strong>, systems use an "Explore & Exploit" strategy:</p>
-    <ul style="padding-left: 20px; margin-bottom: 24px; font-weight: 500;">
-      <li><strong>Explore:</strong> The system takes a calculated risk and forcibly injects the new video into the feeds of a small test group of users (based purely on the Video Tower's text embedding of the title/tags).</li>
-      <li><strong>Exploit:</strong> If that small test group clicks and watches the video, the system immediately updates the video's CTR and Watch Time metrics, allowing the standard Ranking model to pick it up and push it to a wider audience.</li>
-    </ul>
-  </div>
-</section>
-
-<!-- SECTION 8: QUIZ -->
-<section id="quiz">
-  <div class="container">
-    <p class="section-label">Knowledge Verification</p>
-    <h2>8. Architecture Quiz &#129514;</h2>
-
-    <div class="quiz-progress">
-      <span id="quiz-score-text" style="font-weight:800; color:#0f172a;">0 / 3</span>
-      <div class="progress-bar-wrap"><div class="progress-bar" id="quiz-progress-bar" style="width:0%"></div></div>
-    </div>
-
-    <div class="quiz">
-      <div class="quiz-question">
-        <div class="quiz-q-text">1. Why do modern recommendation systems use a multi-stage funnel instead of just one giant ML model?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,true,1)"><span class="opt-letter">A</span> Running a deep neural network on billions of videos requires too much compute time and resources[cite: 14]. The funnel uses lightweight heuristics to filter candidates before applying the heavy model.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,1)"><span class="opt-letter">B</span> Because relational SQL databases cannot store video MP4 files.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,1)"><span class="opt-letter">C</span> To prevent creators from using clickbait thumbnails.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-1">
-          &#10003; <strong>Performance constraints.</strong> A heavy ML model would take days to score billions of videos for a single user[cite: 14]. The funnel architecture solves this by aggressively trimming the dataset first.
-        </div>
-      </div>
-
-      <div class="quiz-question">
-        <div class="quiz-q-text">2. What is an "Embedding" in the context of the Two-Tower Model?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,2)"><span class="opt-letter">A</span> A piece of HTML code (<code>&lt;iframe&gt;</code>) used to embed a YouTube video on a website.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,2)"><span class="opt-letter">B</span> An array of numbers (coordinates) that represent the abstract meaning of a user or video, allowing algorithms to calculate geometric distance between concepts[cite: 9, 10].</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,2)"><span class="opt-letter">C</span> A caching strategy where hot data is embedded directly into the CDN edge node.</button>
-        </div>
-        <div class="quiz-explanation" id="exp-2">
-          &#10003; <strong>Mathematical representation.</strong> Embeddings turn concepts into math. If a User Embedding closely matches a Video Embedding (their dot product is high), they are a good match[cite: 9].
-        </div>
-      </div>
-
-      <div class="quiz-question">
-        <div class="quiz-q-text">3. Why are Vector Databases superior to standard SQL databases for finding similar videos?</div>
-        <div class="quiz-options">
-          <button class="quiz-option" onclick="checkAnswer(this,false,3)"><span class="opt-letter">A</span> Vector databases are entirely stateless and don't require hard drives.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,false,3)"><span class="opt-letter">B</span> They use JSON document structures which are natively understood by Neural Networks.</button>
-          <button class="quiz-option" onclick="checkAnswer(this,true,3)"><span class="opt-letter">C</span> They utilize specialized Hierarchical algorithms (like HNSW) to calculate nearest neighbor distances blazingly fast in multi-dimensional space, avoiding full table scans[cite: 10].</button>
-        </div>
-        <div class="quiz-explanation" id="exp-3">
-          &#10003; <strong>Hierarchical algorithms.</strong> Standard databases require O(N) linear scans to compare multi-dimensional floats. Vector DBs use HNSW to traverse graphs and find nearest neighbors much faster[cite: 10].
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<footer class="page-footer">
-  <div class="container">
-    <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; margin-bottom: 24px; font-size: 14px; color: var(--text-muted); display: flex; align-items: center; gap: 12px;">
-      <span style="font-size: 18px;">💡</span>
-      <div>
-        <strong style="color: var(--text);">Senior Engineer Joke:</strong> Why do backend developers hate going outside? <br>
-        <span style="font-family: monospace; color: var(--accent);">Because the sunlight introduces too many unhandled edge cases and they can't scale past the front door. 💀</span>
-      </div>
-    </div>
-    
-    <div style="display: flex; justify-content: space-between; align-items: center;">
-      <a href="../index.html" style="display: inline-flex; align-items: center; gap: 6px; color: var(--accent); text-decoration: none; font-weight: 600; font-size: 14px;">&#8592; Home</a>
-      <div style="text-align: right; color: var(--text-muted); font-size: 13px; font-weight: 500;">
-        System Design — Visual &amp; Interactive Notes • Module: Real Systems
-      </div>
-    </div>
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
   </div>
 </footer>
 
+<script src="../assets/course.js"></script>
 <script>
-// --- Light Mode Vector Simulator Logic ---
-const space = document.getElementById('vector-space');
-const out = document.getElementById('sim-output');
-const ring = document.getElementById('search-ring');
-let points = [];
-
-// Seed the space with clusters based on user notes[cite: 9]
-const clusters = [
-  { type: 'cat', color: '#f59e0b', count: 22, cx: 75, cy: 25, spread: 18 },
-  { type: 'dog', color: '#3b82f6', count: 22, cx: 65, cy: 45, spread: 18 },
-  { type: 'chess', color: '#ef4444', count: 18, cx: 20, cy: 75, spread: 22 }
-];
-
-clusters.forEach(c => {
-  for(let i=0; i<c.count; i++) {
-    // Normal distribution approximation
-    const u = 1 - Math.random(); 
-    const v = Math.random();
-    const z = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
-    
-    let x = c.cx + (z * c.spread / 2);
-    let y = c.cy + ((Math.random() - 0.5) * c.spread);
-    
-    // Clamp
-    x = Math.max(5, Math.min(95, x));
-    y = Math.max(5, Math.min(95, y));
-
-    const pt = document.createElement('div');
-    pt.className = `data-point ${c.type}`;
-    pt.style.left = `${x}%`;
-    pt.style.top = `${y}%`;
-    
-    const lbl = document.createElement('div');
-    lbl.className = 'point-label';
-    lbl.textContent = `[${(x/10).toFixed(1)}, ${(y/10).toFixed(1)}]`;
-    
-    space.appendChild(pt);
-    space.appendChild(lbl);
-    
-    points.push({ el: pt, x: x, y: y, type: c.type });
+(function () {
+  const { $, challenge, seg } = window.Course;
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = $('#emb');
+  const mk = (tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  const CUISINES = [
+    { key: 'q-spicy', name: 'Spicy', cx: 330, cy: 80, dishes: ['Chilli paneer', 'Nihari', 'Jerk chicken', 'Mapo tofu', 'Vindaloo', 'Shakshuka', 'Kimchi stew'] },
+    { key: 'q-sweet', name: 'Desserts', cx: 100, cy: 80, dishes: ['Kheer', 'Tiramisu', 'Baklava', 'Gulab jamun', 'Crème brûlée', 'Mochi'] },
+    { key: 'q-bake', name: 'Baking', cx: 90, cy: 260, dishes: ['Sourdough', 'Focaccia', 'Naan', 'Croissant', 'Babka', 'Bagels'] },
+    { key: 'q-green', name: 'Salads & veg', cx: 330, cy: 270, dishes: ['Fattoush', 'Tabbouleh', 'Som tam', 'Caprese', 'Raita bowl', 'Greek salad'] },
+    { key: 'q-quick', name: 'Quick meals', cx: 215, cy: 170, dishes: ['Egg fried rice', 'Daal tadka', 'Pasta aglio', 'Quesadilla', 'Omelette', 'Ramen hack'] }
+  ];
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  const items = [];
+  for (let i = 0; i < 300; i++) {
+    const c = CUISINES[i % CUISINES.length];
+    items.push({ id: i, c, x: Math.max(12, Math.min(428, c.cx + gauss() * 42)), y: Math.max(12, Math.min(328, c.cy + gauss() * 34)), name: c.dishes[Math.floor(rnd() * c.dishes.length)] + ' #' + (i + 1) });
   }
-});
+  // Proximity graph: each item links to its 6 nearest neighbours (a one-layer stand-in for HNSW).
+  const d2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+  items.forEach(a => { a.nb = items.filter(b => b !== a).sort((p, q) => d2(a, p) - d2(a, q)).slice(0, 6); });
 
-let targetPt = null;
+  let user = { x: 220, y: 170 }, liked = new Set(), search = 'exact', diverse = false;
 
-space.addEventListener('click', (e) => {
-  if (e.target.classList.contains('point-label')) return;
-  
-  const rect = space.getBoundingClientRect();
-  const px = e.clientX - rect.left;
-  const py = e.clientY - rect.top;
-  
-  const pctX = (px / rect.width) * 100;
-  const pctY = (py / rect.height) * 100;
+  function exactTop(k) { return items.slice().sort((a, b) => d2(user, a) - d2(user, b)).slice(0, k); }
+  function graphTop(k) {
+    // Greedy best-first search from a few fixed entry points, with a small beam.
+    const visited = new Set(); let cmp = 0;
+    const seen = []; const entries = [items[0], items[97], items[201]];
+    let frontier = entries.map(e => { visited.add(e.id); cmp++; return e; });
+    const BEAM = 4;
+    for (let step = 0; step < 12; step++) {
+      const next = [];
+      frontier.forEach(n => n.nb.forEach(m => { if (!visited.has(m.id)) { visited.add(m.id); cmp++; next.push(m); } }));
+      const all = [...visited].map(id => items[id]).sort((a, b) => d2(user, a) - d2(user, b));
+      const best = all.slice(0, BEAM);
+      if (!next.length || best.every(b => frontier.includes(b))) break;
+      frontier = best;
+    }
+    const res = [...visited].map(id => items[id]).sort((a, b) => d2(user, a) - d2(user, b));
+    return { top: res.slice(0, k), cmp, visited };
+  }
+  function mmr(cands, k) {
+    const chosen = [];
+    while (chosen.length < k && cands.length) {
+      let best = null, bestScore = -Infinity;
+      cands.forEach(c => {
+        const rel = -Math.sqrt(d2(user, c));
+        const sameCuisine = chosen.filter(x => x.c === c.c).length;
+        const score = rel - sameCuisine * 60;
+        if (score > bestScore) { bestScore = score; best = c; }
+      });
+      chosen.push(best); cands = cands.filter(c => c !== best);
+    }
+    return chosen;
+  }
 
-  // Clean up old
-  if (targetPt) targetPt.remove();
-  points.forEach(p => p.el.classList.remove('highlighted'));
-  
-  // Create Target
-  targetPt = document.createElement('div');
-  targetPt.className = 'data-point target';
-  targetPt.style.left = `${pctX}%`;
-  targetPt.style.top = `${pctY}%`;
-  space.appendChild(targetPt);
-
-  // Position Ring
-  ring.style.left = `${pctX}%`;
-  ring.style.top = `${pctY}%`;
-  ring.style.width = '0px';
-  ring.style.height = '0px';
-  ring.classList.remove('active');
-
-  // Calculate Distances (Euclidean)
-  points.forEach(p => {
-    p.dist = Math.sqrt(Math.pow(p.x - pctX, 2) + Math.pow(p.y - pctY, 2));
-  });
-
-  // Sort and pick top 3
-  points.sort((a, b) => a.dist - b.dist);
-  const top3 = points.slice(0, 3);
-  
-  // Animation Sequence
-  out.innerHTML = `<span style="color:#0f172a;">Executing HNSW Query at [${(pctX/10).toFixed(1)}, ${(pctY/10).toFixed(1)}]...</span>`;
-  
-  setTimeout(() => {
-    // Expand ring to furthest of top 3
-    const maxRadius = top3[2].dist * (rect.width / 100) * 2 + 20; // px
-    ring.style.width = `${maxRadius}px`;
-    ring.style.height = `${maxRadius}px`;
-    ring.classList.add('active');
-    
-    setTimeout(() => {
-      top3.forEach(p => p.el.classList.add('highlighted'));
-      
-      const res = top3.map(p => p.type).reduce((acc, curr) => {
-        acc[curr] = (acc[curr] || 0) + 1;
-        return acc;
-      }, {});
-      
-      const maj = Object.keys(res).reduce((a,b) => res[a] > res[b] ? a : b);
-      let colorMatch = maj === 'cat' ? '#f59e0b' : maj === 'dog' ? '#3b82f6' : '#ef4444';
-
-      out.innerHTML = `Found Top 3 Nearest Neighbors[cite: 10]! Primary intent match: <strong style="color:${colorMatch}; text-transform:uppercase;">${maj} Videos</strong>.`;
-    }, 400);
-  }, 200);
-});
-
-// --- Quiz Logic ---
-let quizScore = 0, questionsAnswered = 0;
-function checkAnswer(btn, isCorrect, qNum) {
-  const q = btn.closest('.quiz-question');
-  if (q.querySelector('.correct')) return;
-  questionsAnswered++;
-  q.querySelectorAll('.quiz-option').forEach(o => o.disabled = true);
-  if (isCorrect) { btn.classList.add('correct'); quizScore++; } 
-  else {
-    btn.classList.add('wrong');
-    q.querySelectorAll('.quiz-option').forEach(o => {
-      if (o.getAttribute('onclick') && o.getAttribute('onclick').includes('true')) o.classList.add('correct');
+  function render() {
+    svg.innerHTML = '';
+    let pool, cmp, visited = null;
+    if (search === 'exact') { pool = exactTop(40); cmp = items.length; }
+    else { const g = graphTop(40); pool = g.top; cmp = g.cmp; visited = g.visited; }
+    if (visited) items.forEach(a => { if (visited.has(a.id)) a.nb.forEach(b => { if (visited.has(b.id) && a.id < b.id) mk('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'edge' }); }); });
+    const top = diverse ? mmr(pool.slice(), 5) : pool.slice(0, 5);
+    items.forEach(it => {
+      const c = mk('circle', { cx: it.x, cy: it.y, r: liked.has(it.id) ? 7 : 5, class: 'item ' + it.c.key + (liked.has(it.id) ? ' liked' : ''), tabindex: 0, role: 'button', 'aria-label': 'Like ' + it.name });
+      c.addEventListener('click', () => like(it));
+      c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); like(it); } });
+      if (visited && visited.has(it.id)) mk('circle', { cx: it.x, cy: it.y, r: 8, class: 'visited' });
     });
+    top.forEach(it => mk('circle', { cx: it.x, cy: it.y, r: 11, class: 'rec' }));
+    mk('circle', { cx: user.x, cy: user.y, r: 16, class: 'user-ring' });
+    mk('circle', { cx: user.x, cy: user.y, r: 6, class: 'user' });
+    mk('text', { x: user.x + 12, y: user.y - 12, class: 't-b' }, 'you');
+    CUISINES.forEach(c => mk('text', { x: c.cx, y: c.cy - 52, class: 't-s mid' }, c.name));
+    $('#emb-recs').innerHTML = top.map(t => `<li><span class="sw ${t.c.key}"></span>${t.name}</li>`).join('');
+    const exact5 = new Set(exactTop(5).map(t => t.id));
+    const raw5 = pool.slice(0, 5);
+    const recall = raw5.filter(t => exact5.has(t.id)).length;
+    const c1 = $('#emb-cmp'); c1.textContent = `${cmp} of ${items.length}`; c1.className = cmp / items.length < 0.2 ? 'good' : '';
+    const r1 = $('#emb-recall'); r1.textContent = `${recall} / 5`; r1.className = recall >= 4 ? 'good' : 'bad';
+    const cuisines = new Set(top.map(t => t.c.key)).size;
+    $('#emb-cuis').textContent = cuisines;
+    $('#emb-likes').textContent = liked.size;
+    if (liked.size >= 3 && top.every(t => t.c.key === 'q-spicy')) challenge($('#emb-ch1'), true);
+    if (search === 'graph' && recall >= 4 && cmp / items.length < 0.2) challenge($('#emb-ch2'), true);
+    if (diverse && cuisines >= 3) challenge($('#emb-ch3'), true);
   }
-  document.getElementById('exp-' + qNum).classList.add('show', isCorrect ? 'correct-exp' : 'wrong-exp');
-  document.getElementById('quiz-score-text').textContent = quizScore + ' / 3';
-  document.getElementById('quiz-progress-bar').style.width = (questionsAnswered / 3 * 100) + '%';
-}
+  function like(it) {
+    if (liked.has(it.id)) return;
+    liked.add(it.id);
+    const w = 0.45;   // move the user vector toward liked items (a crude online update)
+    user = { x: user.x + (it.x - user.x) * w, y: user.y + (it.y - user.y) * w };
+    render();
+  }
+  seg($('#emb-search'), v => { search = v; render(); });
+  seg($('#emb-div'), v => { diverse = v === 'on'; render(); });
+  $('#emb-reset').addEventListener('click', () => { user = { x: 220, y: 170 }; liked = new Set(); render(); });
+  render();
+})();
 </script>
 </body>
 </html>

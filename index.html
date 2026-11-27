@@ -88,7 +88,7 @@
   <div class="wrap">
     <section class="hero">
       <div>
-        <h1>Learn system design by breaking one app, ten times.</h1>
+        <h1>Learn system design by breaking one app, eighteen times.</h1>
         <p>Follow Crumb, a recipe app, from a laptop under a desk to a recommendation engine serving two continents. Each lesson starts with the next thing that breaks, and ends with how it got fixed.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="1-fundamentals/0-prerequisites.html" id="start-btn">Start with lesson 0</a>
@@ -104,7 +104,7 @@
     <section class="map" aria-labelledby="map-title">
       <h2 class="visually-hidden" id="map-title">Crumb's architecture</h2>
       <div class="map-frame">
-        <svg viewBox="0 0 1000 500" role="group" aria-label="Crumb's architecture at the end of the course. Each component links to the lesson where it was built.">
+        <svg viewBox="0 0 1000 600" role="group" aria-label="Crumb's architecture at the end of the course. Each component links to the lesson where it was built.">
           <defs><marker id="ma" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
 
           <rect x="170" y="16" width="600" height="468" rx="18" class="n-soft"/>
@@ -199,6 +199,48 @@
             <text x="900" y="342" class="t-s mid">seats, payments:</text><text x="900" y="356" class="t-s mid">forwarded to US</text>
             <circle class="badge" cx="986" cy="164" r="13"/><text class="badge-t" x="986" y="168">7</text>
           </a>
+
+          <text x="20" y="522" class="t-m">Added as Crumb grew: lessons 10 to 17</text>
+          <a href="databases/2-caching.html" data-page="caching" aria-label="Lesson 10: Caching.">
+            <rect class="hit" x="20" y="532" width="114" height="60"/>
+            <rect class="box n-teal" x="20" y="540" width="110" height="46" rx="10"/><text x="75" y="568" class="t-b mid">caching</text>
+            <circle class="badge" cx="124" cy="542" r="13"/><text class="badge-t" x="124" y="546">10</text>
+          </a>
+          <a href="databases/3-replication-and-sharding.html" data-page="replication-sharding" aria-label="Lesson 11: Replication and sharding.">
+            <rect class="hit" x="142" y="532" width="114" height="60"/>
+            <rect class="box n" x="142" y="540" width="110" height="46" rx="10"/><text x="197" y="568" class="t-b mid">shards</text>
+            <circle class="badge" cx="246" cy="542" r="13"/><text class="badge-t" x="246" y="546">11</text>
+          </a>
+          <a href="messaging/1-queues-and-streams.html" data-page="queues-streams" aria-label="Lesson 12: Queues and streams.">
+            <rect class="hit" x="264" y="532" width="114" height="60"/>
+            <rect class="box n-violet" x="264" y="540" width="110" height="46" rx="10"/><text x="319" y="568" class="t-b mid">Kafka</text>
+            <circle class="badge" cx="368" cy="542" r="13"/><text class="badge-t" x="368" y="546">12</text>
+          </a>
+          <a href="networking/1-dns-and-cdns.html" data-page="dns-cdn" aria-label="Lesson 13: DNS and CDNs.">
+            <rect class="hit" x="386" y="532" width="114" height="60"/>
+            <rect class="box n-amber" x="386" y="540" width="110" height="46" rx="10"/><text x="441" y="568" class="t-b mid">DNS + CDN</text>
+            <circle class="badge" cx="490" cy="542" r="13"/><text class="badge-t" x="490" y="546">13</text>
+          </a>
+          <a href="patterns/1-rate-limiting.html" data-page="rate-limiting" aria-label="Lesson 14: Rate limiting.">
+            <rect class="hit" x="508" y="532" width="114" height="60"/>
+            <rect class="box n-red" x="508" y="540" width="110" height="46" rx="10"/><text x="563" y="568" class="t-b mid">limits</text>
+            <circle class="badge" cx="612" cy="542" r="13"/><text class="badge-t" x="612" y="546">14</text>
+          </a>
+          <a href="patterns/2-observability.html" data-page="observability" aria-label="Lesson 15: Observability and SLOs.">
+            <rect class="hit" x="630" y="532" width="114" height="60"/>
+            <rect class="box n-green" x="630" y="540" width="110" height="46" rx="10"/><text x="685" y="568" class="t-b mid">SLOs</text>
+            <circle class="badge" cx="734" cy="542" r="13"/><text class="badge-t" x="734" y="546">15</text>
+          </a>
+          <a href="real-systems/2-url-shortener.html" data-page="url-shortener" aria-label="Lesson 16: URL shortener.">
+            <rect class="hit" x="752" y="532" width="114" height="60"/>
+            <rect class="box n" x="752" y="540" width="110" height="46" rx="10"/><text x="807" y="568" class="t-b mid">crumb.to</text>
+            <circle class="badge" cx="856" cy="542" r="13"/><text class="badge-t" x="856" y="546">16</text>
+          </a>
+          <a href="real-systems/3-chat-system.html" data-page="chat-system" aria-label="Lesson 17: Chat system.">
+            <rect class="hit" x="874" y="532" width="114" height="60"/>
+            <rect class="box n-teal" x="874" y="540" width="110" height="46" rx="10"/><text x="929" y="568" class="t-b mid">chat</text>
+            <circle class="badge" cx="978" cy="542" r="13"/><text class="badge-t" x="978" y="546">17</text>
+          </a>
         </svg>
       </div>
       <div class="map-cap"><span>Crumb at the end of the course. Each numbered part links to the lesson where it was built.</span><span id="progress-note"></span></div>
@@ -219,6 +261,15 @@
         <li><a href="1-fundamentals/7-cap-theorem.html" data-page="cap-theorem"><span class="num">07</span><div><span class="part">Fundamentals</span><h3>The CAP theorem</h3><p class="crisis">Crumb launches in Europe, the transatlantic link flaps, and one seat is sold twice.</p><p class="topics">Linearizability, partitions, CP vs AP per operation, quorums, PACELC</p></div><span class="meta">25 min<span class="status"></span></span></a></li>
         <li><a href="databases/1-consistent-hashing.html" data-page="consistent-hashing"><span class="num">08</span><div><span class="part">Databases</span><h3>Consistent hashing</h3><p class="crisis">Adding one cache server empties the cache and pins the database at 100%.</p><p class="topics">Modulo vs the ring, virtual nodes, replica placement, hot keys</p></div><span class="meta">25 min<span class="status"></span></span></a></li>
         <li><a href="real-systems/1-video-recommendation.html" data-page="video-recommendation"><span class="num">09</span><div><span class="part">Real systems</span><h3>Designing a recommendation system</h3><p class="crisis">"Crumb should know what you want to cook tonight before you do."</p><p class="topics">Requirements, estimates, the funnel, two-tower embeddings, ANN search, cold start</p></div><span class="meta">40 min<span class="status"></span></span></a></li>
+        <li><a href="databases/2-caching.html" data-page="caching"><span class="num">10</span><div><span class="part">Databases</span><h3>Caching</h3><p class="crisis">"Tonight's pick" expires at 18:00 and an allergy warning is stale.</p><p class="topics">Patterns, invalidation, eviction, stampedes</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="databases/3-replication-and-sharding.html" data-page="replication-sharding"><span class="num">11</span><div><span class="part">Databases</span><h3>Replication and sharding</h3><p class="crisis">A comment vanishes on refresh, and writes are running out of room.</p><p class="topics">Replication lag, read-your-writes, shard keys, resharding, global IDs</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="messaging/1-queues-and-streams.html" data-page="queues-streams"><span class="num">12</span><div><span class="part">Messaging</span><h3>Queues and streams</h3><p class="crisis">Booking takes 9 seconds, then emails arrive four times.</p><p class="topics">Kafka, consumer groups, delivery guarantees, the outbox pattern</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="networking/1-dns-and-cdns.html" data-page="dns-cdn"><span class="num">13</span><div><span class="part">Networking</span><h3>DNS and CDNs</h3><p class="crisis">A $38,000 bandwidth bill, and videos that won't start in Melbourne.</p><p class="topics">DNS resolution and TTLs, anycast, CDNs, Cache-Control, video delivery</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="patterns/1-rate-limiting.html" data-page="rate-limiting"><span class="num">14</span><div><span class="part">Patterns</span><h3>Rate limiting</h3><p class="crisis">A scraper, a password attack and a buggy partner, in one night.</p><p class="topics">Token buckets, sliding windows, distributed limits, 429s</p></div><span class="meta">25 min<span class="status"></span></span></a></li>
+        <li><a href="patterns/2-observability.html" data-page="observability"><span class="num">15</span><div><span class="part">Patterns</span><h3>Observability and SLOs</h3><p class="crisis">"Slow for some people", and 214 alerts a week nobody reads.</p><p class="topics">Metrics, logs, traces, SLOs, error budgets, burn-rate alerts</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="real-systems/2-url-shortener.html" data-page="url-shortener"><span class="num">16</span><div><span class="part">Real systems</span><h3>Designing a URL shortener</h3><p class="crisis">10,000 laminated menus with QR codes that must work for a decade.</p><p class="topics">Base62, ID generation, 301 vs 302, edge caching, abuse</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="real-systems/3-chat-system.html" data-page="chat-system"><span class="num">17</span><div><span class="part">Real systems</span><h3>Designing a chat system</h3><p class="crisis">"Chat can't be that hard, we use one every day."</p><p class="topics">Gateways, ordering, receipts, offline sync, groups, presence</p></div><span class="meta">35 min<span class="status"></span></span></a></li>
+        <li><a href="reference/interview-playbook.html" data-page="interview-playbook"><span class="num">∑</span><div><span class="part">Reference</span><h3>The interview playbook</h3><p class="crisis">The whole course on one page, for the week before an interview.</p><p class="topics">Time plan, estimation calculator, numbers to know, practice questions</p></div><span class="meta">15 min<span class="status"></span></span></a></li>
       </ol>
     </section>
 
@@ -238,12 +289,12 @@
       <h2 class="sec" id="soon-title">Being written</h2>
       <p class="sec-intro">Crumb isn't done breaking. These are next, roughly in this order.</p>
       <ul class="soon">
-        <li>Caching patterns<span>Cache-aside, write-through, invalidation, stampedes</span></li>
-        <li>Message queues and streams<span>Kafka, delivery guarantees, the outbox pattern</span></li>
-        <li>DNS and CDNs<span>Resolution, anycast, edge caching</span></li>
-        <li>Rate limiting<span>Token buckets, sliding windows, distributed limits</span></li>
-        <li>Database replication in depth<span>Leaders, followers, lag, multi-leader</span></li>
-        <li>Designing a URL shortener<span>The classic interview question, done properly</span></li>
+        <li>Search and indexing<span>Inverted indexes, relevance, keeping search in sync</span></li>
+        <li>Consensus in depth<span>Raft step by step, leader election, leases</span></li>
+        <li>Designing a news feed<span>Fan-out on write vs read, celebrity accounts</span></li>
+        <li>Designing a notification system<span>Channels, preferences, deduplication, quiet hours</span></li>
+        <li>Payments and idempotency<span>Ledgers, double-entry, reconciliation</span></li>
+        <li>Designing nearby search<span>Geohashes, quadtrees, location updates at scale</span></li>
       </ul>
     </section>
   </div>
@@ -272,7 +323,7 @@
       status.textContent = q && q.total ? `quiz ${q.right}/${q.total}` : 'read';
     }
   });
-  const order = ['prerequisites', 'storage', 'scalability', 'protocols', 'load-balancing', 'latency-throughput', 'fault-tolerance', 'cap-theorem', 'consistent-hashing', 'video-recommendation'];
+  const order = ['prerequisites', 'storage', 'scalability', 'protocols', 'load-balancing', 'latency-throughput', 'fault-tolerance', 'cap-theorem', 'consistent-hashing', 'video-recommendation', 'caching', 'replication-sharding', 'queues-streams', 'dns-cdn', 'rate-limiting', 'observability', 'url-shortener', 'chat-system'];
   const done = order.filter(p => visited.includes(p)).length;
   const note = document.getElementById('progress-note');
   if (done) {

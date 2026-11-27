@@ -8,7 +8,7 @@ Learn system design by following one app as it grows up and keeps breaking.
 
 ## What this is
 
-Most system design material is a list of concepts: here's a load balancer, here's sharding, here's the CAP theorem. This course is a story instead. You follow **Crumb**, a recipe-video app, from a laptop under a desk to a multi-region system with a recommendation engine. Each lesson opens on the next thing that breaks (a TV spike, a dead database at 3 a.m., a seat sold twice across the Atlantic) and ends with how it got fixed.
+Most system design material is a list of concepts: here's a load balancer, here's sharding, here's the CAP theorem. This course is a story instead. You follow **Crumb**, a recipe-video app, from a laptop under a desk to a multi-region system with a recommendation engine, a CDN, an event bus and its own chat. Each lesson opens on the next thing that breaks (a TV spike, a dead database at 3 a.m., a seat sold twice across the Atlantic) and ends with how it got fixed.
 
 Every lesson has:
 
@@ -35,8 +35,18 @@ Every lesson has:
 | 7 | [The CAP theorem](1-fundamentals/7-cap-theorem.html) | Launching in Europe, and one seat sold twice |
 | 8 | [Consistent hashing](databases/1-consistent-hashing.html) | Adding one cache server empties the cache |
 | 9 | [Designing a recommendation system](real-systems/1-video-recommendation.html) | "Know what users want to cook before they do" |
+| 10 | [Caching](databases/2-caching.html) | A cache stampede at 6 p.m., and a stale allergy warning |
+| 11 | [Replication and sharding](databases/3-replication-and-sharding.html) | Comments vanish on refresh; writes outgrow one database |
+| 12 | [Queues and streams](messaging/1-queues-and-streams.html) | 9-second bookings, then four confirmation emails |
+| 13 | [DNS and CDNs](networking/1-dns-and-cdns.html) | A $38,000 bandwidth bill and slow video in Melbourne |
+| 14 | [Rate limiting](patterns/1-rate-limiting.html) | A scraper, a password attack and a buggy partner |
+| 15 | [Observability and SLOs](patterns/2-observability.html) | "Slow for some people", and 214 alerts a week |
+| 16 | [Designing a URL shortener](real-systems/2-url-shortener.html) | 10,000 printed menus with links that must last |
+| 17 | [Designing a chat system](real-systems/3-chat-system.html) | "Chat can't be that hard" |
 
-Being written next: caching patterns, message queues, DNS and CDNs, rate limiting, replication in depth, and a URL shortener design.
+Plus **[the interview playbook](reference/interview-playbook.html)**: the whole course on one page, with an estimation calculator, numbers worth memorising and practice questions mapped to lessons.
+
+Being written next: search and indexing, consensus in depth, a news feed, a notification system, payments, and nearby search.
 
 ## Running it locally
 
@@ -59,8 +69,12 @@ index.html                 Home page and course map
 assets/course.css          The shared design system (colours, type, every component)
 assets/course.js           Shared behaviour: theme, quizzes, puzzles, chat scenes, code highlighting
 1-fundamentals/            Lessons 0–7
-databases/                 Lesson 8
-real-systems/              Lesson 9
+databases/                 Lessons 8, 10, 11
+messaging/                 Lesson 12
+networking/                Lesson 13
+patterns/                  Lessons 14, 15
+real-systems/              Lessons 9, 16, 17
+reference/                 The interview playbook
 scripts/check.mjs          Site checker: links, lesson structure, dark-mode-safe diagrams, banned phrases
 ```
 

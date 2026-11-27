@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Designing a Chat System | System Design Notes</title>
+<meta name="description" content="A full design of a chat system: WebSocket gateways, a connection registry, message IDs and ordering, delivery and read receipts, offline push, multi-device sync, group fan-out and presence. With a message-delivery simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .phone { border: 2px solid var(--rule-strong); border-radius: 18px; background: var(--surface); padding: 12px; min-height: 170px; display: flex; flex-direction: column; gap: 6px; }
+  .phone.off { opacity: .55; border-style: dashed; }
+  .phone h4 { margin: 0 0 4px; font-size: .86rem; display: flex; justify-content: space-between; }
+  .phone h4 span { font: 600 .72rem var(--mono); color: var(--muted); }
+  .bubble { align-self: flex-start; max-width: 92%; padding: 6px 10px; border-radius: 12px; background: var(--sunk); font-size: .86rem; }
+  .bubble.mine { align-self: flex-end; background: var(--teal-soft); }
+  .bubble.dup { background: var(--red-soft); border: 1px solid var(--red); }
+  .bubble small { display: block; font: 600 .7rem var(--mono); color: var(--muted); text-align: right; }
+  .bubble.mine small.read { color: var(--teal); }
+  @media (max-width: 640px) { .phones { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-page="chat-system">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Real systems</a> / Lesson 17</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">17</div>
+  <div>
+    <p class="lesson-kicker">Real systems, lesson 17 of 18</p>
+    <h1>Designing a chat system</h1>
+    <p class="lesson-dek">Chat feels simple because we use it all day. Underneath, every message has to find a person who might be on three devices, or none, arrive once, in order, with ticks that tell the truth, across connections that drop whenever someone walks into a lift.</p>
+    <ul class="lesson-facts">
+      <li><b>35 min</b> read</li>
+      <li>Uses lessons 3, 4, 8, 11 and 12</li>
+      <li>You'll leave able to design real-time messaging end to end</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">"How hard can it be?"</a></li>
+        <li><a href="#requirements">Requirements</a></li>
+        <li><a href="#estimates">Estimates</a></li>
+        <li><a href="#architecture">The architecture</a></li>
+        <li><a href="#flow">One message, end to end</a></li>
+        <li><a href="#ordering">Ordering and duplicates</a></li>
+        <li><a href="#chsim">Simulator: deliver it once</a></li>
+        <li><a href="#sync">Offline and multi-device</a></li>
+        <li><a href="#groups">Groups and presence</a></li>
+        <li><a href="#incident">Field report: WhatsApp</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>"How hard can it be?"</h2>
+      <p class="lede">Creators want to message each other and talk to the people cooking their recipes. Fans want to ask "can I use butter instead of ghee?" and get an answer. Crumb needs chat.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#product</span><span class="when">Monday, 10:30</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>10:30</time></div><div class="say"><p>chat can't be that hard right? we've been using one this whole time</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>10:31</time></div><div class="say"><p>The one we're using has a few hundred engineers behind it.</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>10:32</time></div><div class="say"><p>Questions before anyone writes code. Does a message sent to a phone that's switched off arrive when it's back? On all three of the person's devices? Exactly once? In order? With honest ticks?</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>10:32</time></div><div class="say"><p>yes, yes, yes, yes and yes</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>10:33</time></div><div class="say"><p>Then it's hard. Writing it up.</p></div></div>
+        </div>
+      </div>
+      <p>Every "yes" in that exchange is a design decision. This lesson works through them in interview order, and the simulator lets you break the delivery path in the ways real networks do.</p>
+    </section>
+
+    <section id="requirements">
+      <h2>Step 1: requirements</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal">
+          <h4>Functional</h4>
+          <ul>
+            <li>One-to-one chats and groups (up to 500 members, for cook-along communities).</li>
+            <li>Real-time delivery to online users; delivery later to offline users, with a push notification.</li>
+            <li>Sent, delivered and read receipts.</li>
+            <li>Full history on every device a user signs into.</li>
+            <li>Online/last-seen presence.</li>
+          </ul>
+        </div>
+        <div class="panel" data-tone="amber">
+          <h4>Non-functional</h4>
+          <ul>
+            <li>Online-to-online delivery under 300 ms in the same region.</li>
+            <li>A message the server has acknowledged is never lost.</li>
+            <li>No duplicates shown, even when clients retry.</li>
+            <li>Messages appear in the same order for everyone in a conversation.</li>
+            <li>Hundreds of thousands of simultaneous connections.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="estimates">
+      <h2>Step 2: estimates</h2>
+      <div class="math">users who chat daily      600,000 (30% of 2M)
+messages per user/day     40          → 24M messages/day ≈ 280/s avg, ~1,500/s peak
+message size              ~200 bytes with metadata
+storage                   24M × 200 B ≈ 4.8 GB/day ≈ 1.75 TB/year
+concurrent connections    ~300,000 at peak
+receipts                  2 per message (delivered, read) → ~3× message traffic</div>
+      <p>The message rate is modest. The hard numbers are <strong>connections</strong> (300,000 long-lived WebSockets that all need to be reachable) and <strong>receipts</strong>, which triple the event volume. Storage grows forever, but slowly, and it partitions naturally by conversation.</p>
+    </section>
+
+    <section id="architecture">
+      <h2>Step 3: the architecture</h2>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 330" role="img" aria-labelledby="ca">
+          <title id="ca">Phones hold WebSocket connections to gateway servers. Gateways record who is connected where in a connection registry. The chat service assigns IDs, stores messages in a message store partitioned by conversation, and routes them to recipients' gateways, or to the push service via a queue if they're offline.</title>
+          <defs><marker id="caa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="40" width="96" height="40" rx="8" class="n-amber"/><text x="68" y="65" class="t-s mid">Moazzam</text>
+          <rect x="20" y="130" width="96" height="40" rx="8" class="n-amber"/><text x="68" y="155" class="t-s mid">fan's phone</text>
+          <rect x="20" y="220" width="96" height="40" rx="8" class="n-amber"/><text x="68" y="245" class="t-s mid">fan's laptop</text>
+          <path d="M116 60 H 156 M116 150 H 156 M116 240 H 156" class="l"/>
+          <text x="136" y="100" class="t-s mid">WS</text>
+          <rect x="160" y="30" width="120" height="240" rx="12" class="n-violet"/><text x="220" y="56" class="t-b mid">gateways</text><text x="220" y="74" class="t-s mid">hold WebSockets</text><text x="220" y="90" class="t-s mid">stateful, many</text>
+          <rect x="172" y="112" width="96" height="30" rx="6" class="n"/><text x="220" y="131" class="t-s mid">gw-1</text>
+          <rect x="172" y="150" width="96" height="30" rx="6" class="n"/><text x="220" y="169" class="t-s mid">gw-2</text>
+          <rect x="172" y="188" width="96" height="30" rx="6" class="n"/><text x="220" y="207" class="t-s mid">gw-3</text>
+          <path d="M280 110 H 336" class="l" marker-end="url(#caa)"/>
+          <rect x="340" y="80" width="140" height="64" rx="10" class="n-teal"/><text x="410" y="106" class="t-b mid">chat service</text><text x="410" y="124" class="t-s mid">stateless</text><text x="410" y="138" class="t-s mid">ID, store, route</text>
+          <path d="M480 100 H 536" class="l" marker-end="url(#caa)"/>
+          <rect x="540" y="70" width="200" height="56" rx="10" class="n-green"/><text x="640" y="94" class="t-b mid">message store</text><text x="640" y="112" class="t-s mid">partitioned by conversation</text>
+          <path d="M410 144 V 186" class="l" marker-end="url(#caa)"/><text x="420" y="168" class="t-s">lookup</text>
+          <rect x="340" y="190" width="140" height="50" rx="10" class="n"/><text x="410" y="212" class="t-b mid">registry</text><text x="410" y="228" class="t-s mid">user → gateways</text>
+          <path d="M340 215 C 300 215, 300 180, 284 168" class="l dash" marker-end="url(#caa)"/><text x="292" y="250" class="t-s">push via gw-2, gw-3</text>
+          <path d="M480 128 C 520 150, 540 190, 556 210" class="l" marker-end="url(#caa)"/><text x="540" y="150" class="t-s">offline?</text>
+          <rect x="560" y="200" width="180" height="44" rx="10" class="n"/><text x="650" y="227" class="t-b mid">queue → push service</text>
+          <path d="M650 244 V 280" class="l" marker-end="url(#caa)"/>
+          <rect x="580" y="284" width="140" height="34" rx="8" class="n-soft"/><text x="650" y="306" class="t-s mid">APNs / FCM</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> The connection layer is the only stateful part, and it holds nothing but sockets. Everything that matters (messages, sequence numbers, read positions) lives in the store, so a gateway can crash and every client simply reconnects elsewhere and catches up.</figcaption>
+      </figure>
+      <ul>
+        <li><strong>Gateways</strong> terminate WebSockets (<a href="../1-fundamentals/3-protocols.html">lesson 3</a>), authenticate, and forward messages. Load balancing must account for long-lived connections (<a href="../1-fundamentals/4-load-balancing.html">lesson 4</a>), and deploys must drain gracefully.</li>
+        <li><strong>The registry</strong> (Redis, with a TTL refreshed by heartbeats) maps each user to the gateways holding their live connections.</li>
+        <li><strong>The message store</strong> is partitioned by <code>conversation_id</code> and clustered by message ID, so "the latest 50 messages in this chat" is one sequential read on one partition. A wide-column store suits it well (Discord's story in <a href="../databases/1-consistent-hashing.html#incident">lesson 8</a>).</li>
+      </ul>
+    </section>
+
+    <section id="flow">
+      <h2>Step 4: one message, end to end</h2>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 330" role="img" aria-labelledby="fl">
+          <title id="fl">Sequence: sender sends with a client message ID; the chat service stores it, assigns sequence 42, and acknowledges, giving one tick. It delivers to the recipient's device, which acknowledges, giving two ticks. When the recipient opens the chat, a read event updates the ticks to read.</title>
+          <defs><marker id="fla" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker>
+          <marker id="flt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head-teal"/></marker></defs>
+          <text x="80" y="24" class="t-b mid">Moazzam</text><text x="300" y="24" class="t-b mid">chat service</text><text x="470" y="24" class="t-b mid">store</text><text x="680" y="24" class="t-b mid">fan</text>
+          <path d="M80 34 V 320 M300 34 V 320 M470 34 V 320 M680 34 V 320" class="l-faint dash"/>
+          <path d="M80 56 H 296" class="l-teal" marker-end="url(#flt)"/><text x="188" y="50" class="t-teal mid">send {client_id: c-7f3, text}</text>
+          <path d="M300 82 H 466" class="l" marker-end="url(#fla)"/><text x="385" y="76" class="t-s mid">insert, seq = 42</text>
+          <path d="M300 108 H 84" class="l" marker-end="url(#fla)"/><text x="188" y="102" class="t-s mid">ack: stored as 42</text>
+          <text x="80" y="128" class="t-green mid">✓ sent</text>
+          <path d="M300 150 H 676" class="l-teal" marker-end="url(#flt)"/><text x="490" y="144" class="t-teal mid">deliver seq 42 (via fan's gateway)</text>
+          <path d="M680 178 H 304" class="l" marker-end="url(#fla)"/><text x="490" y="172" class="t-s mid">delivered: 42</text>
+          <path d="M300 204 H 84" class="l" marker-end="url(#fla)"/><text x="188" y="198" class="t-s mid">receipt</text>
+          <text x="80" y="224" class="t-green mid">✓✓ delivered</text>
+          <text x="680" y="250" class="t-m mid">(fan opens the chat)</text>
+          <path d="M680 270 H 304" class="l" marker-end="url(#fla)"/><text x="490" y="264" class="t-s mid">read up to 42</text>
+          <path d="M300 296 H 84" class="l" marker-end="url(#fla)"/><text x="188" y="290" class="t-s mid">receipt</text>
+          <text x="80" y="316" class="t-teal mid">✓✓ read</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> Each tick means something precise. One tick: the server has stored it durably. Two ticks: a recipient device has stored it. Read: the recipient's read position has passed it. Note "read up to 42": read receipts are a position, not a per-message flag, which is far cheaper.</figcaption>
+      </figure>
+    </section>
+
+    <section id="ordering">
+      <h2>Ordering and duplicates</h2>
+      <p>Phones' clocks disagree by seconds or minutes, so client timestamps can't order messages. Instead, the chat service assigns each message a <strong>sequence number per conversation</strong> (42, 43, 44…) at the moment it's stored. Every device sorts by that number, so everyone sees the same order. Because all messages in one conversation live in one partition, assigning the next number is a single atomic operation on that partition. (A Snowflake-style ID from <a href="../databases/3-replication-and-sharding.html#ids">lesson 11</a> also works when strict gap-free numbering isn't needed.)</p>
+      <p>Networks drop acknowledgements. If Moazzam's phone sends a message and the ack is lost in a tunnel, the app must resend, and the server must recognise the resend. So every message carries a <strong>client message ID</strong>, generated on the phone. The server stores it with a uniqueness constraint per conversation: a repeat returns the original sequence number instead of storing a second copy. It's the idempotency key from <a href="../messaging/1-queues-and-streams.html#delivery">lesson 12</a>, applied to people typing.</p>
+    </section>
+
+    <section id="chsim">
+      <h2>Simulator: deliver it once</h2>
+      <div class="sim" id="chsim-box">
+        <div class="sim-head">
+          <h3>Moazzam messages a fan who has a phone and a laptop</h3>
+          <p>Set up the situation, then send. The log shows every step; the phones show what each person actually sees.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> the sender's network drops right after sending, so the app resends. Without client message IDs, what does the fan see?</p>
+        <div class="sim-stage">
+          <div class="phones">
+            <div class="phone" id="ph-me"><h4>Moazzam <span>phone</span></h4></div>
+            <div class="phone" id="ph-fp"><h4>Fan <span id="fp-state">phone</span></h4></div>
+            <div class="phone" id="ph-fl"><h4>Fan <span id="fl-state">laptop</span></h4></div>
+          </div>
+        </div>
+        <div class="sim-controls">
+          <label class="check"><input type="checkbox" id="ch-off"> Fan's phone is switched off</label>
+          <label class="check"><input type="checkbox" id="ch-lost"> Sender's ack gets lost (app resends)</label>
+          <label class="check"><input type="checkbox" id="ch-dedupe" checked> Dedupe by client message ID</label>
+          <button class="btn btn-primary" type="button" id="ch-send">Send "Butter works, use a bit less salt"</button>
+          <button class="btn" type="button" id="ch-on">Turn the fan's phone on</button>
+          <button class="btn" type="button" id="ch-read">Fan reads it on the laptop</button>
+          <button class="btn" type="button" id="ch-reset">Reset</button>
+        </div>
+        <ul class="sim-log" id="ch-log" aria-live="polite"><li class="info">Choose a situation, then send.</li></ul>
+        <div class="challenge" id="ch-ch1"><span class="challenge-mark"></span><div><b>Challenge 1: create a duplicate.</b> Make the fan see the same message twice.</div></div>
+        <div class="challenge" id="ch-ch2"><span class="challenge-mark"></span><div><b>Challenge 2: the hard case.</b> With the phone off and the ack lost, get exactly one copy onto both of the fan's devices, and a read receipt back to Moazzam.</div></div>
+      </div>
+    </section>
+
+    <section id="sync">
+      <h2>Offline and multi-device</h2>
+      <p>Pushing to live connections only covers devices that are online right now. Everything else is handled by <strong>sync</strong>: each device remembers, per conversation, the highest sequence number it has. When it connects, it asks "what's after 41 in each of my conversations?" and the server answers from the store. This one mechanism handles phones that were off, laptops opened after a week, brand-new devices (cursor starts at zero, or at "last 1,000 messages"), and gateway crashes. Live push becomes an optimisation on top of sync, not the source of truth.</p>
+      <p>For offline devices, the chat service also enqueues a <strong>push notification</strong> through Apple's and Google's push services (APNs, FCM). Push is best-effort and can be delayed or dropped by the OS, so it's only a nudge to open the app; the app then syncs. Never put anything in a push payload that must arrive.</p>
+    </section>
+
+    <section id="groups">
+      <h2>Groups and presence</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal">
+          <h4>Group fan-out</h4>
+          <p>Store a group message <em>once</em>, in the group's conversation partition, then deliver it to each online member's gateways. Offline members catch up through sync. For a 500-person cook-along group, that's one write and up to 500 pushes. For very large broadcast channels, skip per-member pushes and let clients pull (fan-out on read), the same trade-off as news feeds.</p>
+        </div>
+        <div class="panel" data-tone="amber">
+          <h4>Presence</h4>
+          <p>"Online" is a heartbeat every 30 seconds refreshing a key with a 60-second TTL. The expensive part is telling others: one person coming online could notify hundreds of contacts. Only send presence to people who currently have that chat open, batch updates, and accept that "last seen" may be a minute stale. Presence is a nice-to-have: shed it first under load.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="incident">
+      <h2>From the field</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">ENGINEERING BLOG</span>
+          <h3>WhatsApp: two million connections on one server</h3>
+          <span class="incident-date">Jan 2012</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Connections per server</dt><dd>2 million+</dd></div>
+          <div><dt>Language</dt><dd>Erlang</dd></div>
+          <div><dt>OS</dt><dd>FreeBSD</dd></div>
+          <div><dt>Post title</dt><dd>"1 million is so 2011"</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>In early 2012, WhatsApp's engineering blog described running more than two million concurrent TCP connections on a single server, at a time when one million was considered remarkable. Their stack was Erlang, whose runtime makes it cheap to give every connection its own lightweight process, running on FreeBSD, which they tuned heavily (file descriptor limits, network buffers, kernel settings).</p>
+          <p>The connection layer did very little per connection: hold the socket, forward messages, keep the user's process alive. That simplicity is what made the density possible, and the density is a big part of how WhatsApp served a huge user base with a famously small engineering team.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> keep gateways thin. A gateway that only holds sockets and forwards bytes can hold hundreds of thousands of connections and be restarted freely; one that does business logic needs far more machines and turns every deploy into a mass reconnection. Crumb's 300,000 connections fit on a handful of small gateways.</p>
+        <p class="incident-src">Source: WhatsApp blog, "1 million is so 2011", 6 Jan 2012.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="1.75" data-unit="TB per year">
+        <h3>How much message storage per year?</h3>
+        <p>Crumb expects 24 million messages a day, about 200 bytes each including metadata. How many terabytes of messages per year, before replication?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">per day:   24,000,000 × 200 B = 4.8 GB
+per year:  4.8 GB × 365        ≈ 1,750 GB ≈ 1.75 TB
+replicated ×3                   ≈ 5.3 TB</div>
+            <p>About 1.75 TB a year, modest for a partitioned store, and it grows linearly, so capacity planning is easy. Media (photos of finished dishes) is a different story: store it in object storage behind the CDN, and keep only references in messages, exactly as in <a href="../1-fundamentals/1-storage.html">lesson 1</a>.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>End-to-end encryption <small>what changes</small></summary>
+        <div class="deep-body">
+          <p>With end-to-end encryption (the Signal protocol, used by WhatsApp and Signal), only devices hold the keys. The server stores and routes ciphertext it can't read. That changes the design: multi-device means encrypting for each device separately, server-side search and spam detection can't read content, and history sync for a new device needs a key-transfer step from an existing one. It's a product decision with large architectural consequences; decide early.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Unread counts <small>a deceptively hard feature</small></summary>
+        <div class="deep-body">
+          <p>The badge number is "messages after my read position, across all conversations". Computing it on demand across hundreds of conversations is slow. Most systems keep a per-user counter updated as messages arrive and reads happen, accept that it can briefly drift, and periodically recompute it from read positions to correct any drift.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Reconnect storms <small>when a gateway dies</small></summary>
+        <div class="deep-body">
+          <p>When a gateway with 80,000 connections crashes, 80,000 clients reconnect at once and each one syncs. Without care, that's a thundering herd on the other gateways and the message store. Clients reconnect with jittered backoff (<a href="../1-fundamentals/6-fault-tolerance.html#retries">lesson 6</a>), sync requests are rate-limited, and planned deploys drain gateways a slice at a time.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Search and moderation <small>secondary systems</small></summary>
+        <div class="deep-body">
+          <p>Message search uses a separate index (Elasticsearch or similar) fed asynchronously from the message store via a change stream, so search can lag a little and never slows sending. Moderation (spam, abuse reports) runs similarly. Both work on copies, which is why they're straightforward without end-to-end encryption and hard with it.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: store once, then route</h2>
+<pre class="code" data-lang="python">def handle_send(sender, conversation_id, client_msg_id, text):
+    if not membership.is_member(sender.id, conversation_id):
+        raise Forbidden()
+    # Idempotent insert: a resend with the same client_msg_id returns the original row.
+    msg = store.insert_or_get(
+        conversation_id=conversation_id,
+        client_msg_id=client_msg_id,                  # UNIQUE (conversation_id, client_msg_id)
+        sender_id=sender.id,
+        body=text,
+        seq=store.next_seq(conversation_id),          # atomic per-conversation counter
+    )
+    gateway.send(sender.connection, {"type": "ack", "client_msg_id": client_msg_id, "seq": msg.seq})
+
+    for member in membership.members(conversation_id, exclude=sender.id):
+        conns = registry.connections(member)          # may be empty, or several devices
+        for conn in conns:
+            gateway.push(conn, {"type": "message", "conversation": conversation_id,
+                                "seq": msg.seq, "body": msg.body})
+        if not conns:
+            push_queue.enqueue(member, preview="New message")   # nudge; the app will sync
+
+def handle_sync(device, cursors):                     # {conversation_id: last_seq_seen}
+    return {cid: store.after(cid, last, limit=500) for cid, last in cursors.items()}</pre>
+      <p>Notice that nothing here waits for recipients. The sender's tick depends only on the store; delivery to devices is best-effort push plus guaranteed sync. That separation is what lets the system lose connections, gateways and push notifications without ever losing a message.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Stateless chat service, thin WebSocket gateways, and a registry of which gateway holds which user."</li><li>"Per-conversation sequence numbers for ordering, client message IDs for dedupe."</li><li>"Devices sync from a cursor on connect; live push is just the fast path."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Ordering messages by client timestamps.</li><li>Relying on push notifications to deliver messages.</li><li>Storing messages on the gateway that received them.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">How should a chat system order messages within a conversation?</p>
+          <div class="q-options">
+            <button data-why="Phone clocks drift and can be set to anything.">By the sender's device timestamp.</button>
+            <button data-why="Arrival order at each device differs; everyone would see different orders.">By the order each device receives them.</button>
+            <button data-why="A server-assigned, per-conversation sequence number gives every device the same order.">By a sequence number the server assigns per conversation when storing.</button>
+            <button data-why="Alphabetical order isn't meaningful for chat.">Alphabetically by message ID.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">The sender's app resends a message after a lost ack. How does the server avoid storing it twice?</p>
+          <div class="q-options">
+            <button data-why="A client-generated ID with a uniqueness constraint lets the server return the original instead of inserting a duplicate.">A client message ID with a uniqueness constraint per conversation.</button>
+            <button data-why="Same text can legitimately be sent twice (\"ok\").">Reject messages with the same text.</button>
+            <button data-why="Timing alone can't distinguish a resend from a new message.">Ignore messages arriving within one second.</button>
+            <button data-why="The client must resend when it doesn't know; that's the whole point.">Tell clients never to resend.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">A fan's laptop was closed for a week. How does it get the messages it missed?</p>
+          <div class="q-options">
+            <button data-why="Push notifications are best-effort nudges and don't carry the history.">Through the push notifications it missed.</button>
+            <button data-why="Gateways don't keep messages; they only hold sockets.">From the gateway it was last connected to.</button>
+            <button data-why="Other devices don't forward history in this design.">The fan's phone forwards them.</button>
+            <button data-why="On connect, it sends its last seen sequence per conversation and the server returns everything after it.">It syncs from its saved cursor per conversation when it reconnects.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">Why are read receipts usually "read up to sequence N" rather than one flag per message?</p>
+          <div class="q-options">
+            <button data-why="Accuracy is the same.">It's more accurate.</button>
+            <button data-why="One position update covers any number of messages, which is far cheaper to store and send.">One position update covers many messages, which is much cheaper.</button>
+            <button data-why="It's an efficiency choice, not a privacy one.">It's required for privacy.</button>
+            <button data-why="Encryption doesn't force this.">Encrypted messages can't have flags.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">What made WhatsApp's very high connection density per server possible?</p>
+          <div class="q-options">
+            <button data-why="The servers were tuned, but not exotic hardware.">Specialised networking hardware.</button>
+            <button data-why="They used TCP connections, not UDP.">Using UDP instead of TCP.</button>
+            <button data-why="A thin connection layer on Erlang's lightweight processes, plus careful OS tuning, kept per-connection cost tiny.">A thin connection layer built on Erlang's lightweight processes, with heavy OS tuning.</button>
+            <button data-why="Connections were held open; that was the point.">Closing idle connections every few seconds.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Crumb Chat</h2>
+        <ul>
+          <li>Thin WebSocket gateways (six of them hold all peak connections), a Redis registry, and a stateless chat service.</li>
+          <li>Messages in a wide-column store partitioned by conversation, with per-conversation sequence numbers and client message IDs.</li>
+          <li>Sync-from-cursor on every connect; live push for speed; push notifications as nudges.</li>
+          <li>Read receipts as positions; presence only for open chats; groups up to 500 with store-once fan-out.</li>
+          <li>The first message ever sent on Crumb Chat was from a fan: "can I use butter instead of ghee?". Moazzam answered.</li>
+        </ul>
+        <p class="next-hook">That's Crumb today: from a laptop under a desk to two continents, a recommender, a CDN, a message bus and its own chat. If you're preparing for interviews, the playbook pulls all of it into one page you can revise from.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="2-url-shortener.html"><span>Previous lesson</span><b>Designing a URL shortener</b></a>
+        <a class="next" href="../reference/interview-playbook.html"><span>Reference</span><b>The interview playbook</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, $$, log, challenge } = window.Course;
+  const TEXT = 'Butter works, use a bit less salt';
+  let st;
+  function reset() {
+    st = { sent: false, stored: [], phoneOn: !$('#ch-off').checked, phoneHas: [], laptopHas: [], ticks: '', read: false, lost: false };
+    render();
+  }
+  function bubbles(list, mine) {
+    return list.map((m, i) => `<div class="bubble${mine ? ' mine' : ''}${!mine && i > 0 ? ' dup' : ''}">${TEXT}${mine ? `<small class="${st.read ? 'read' : ''}">${st.ticks}</small>` : `<small>seq ${m}</small>`}</div>`).join('');
+  }
+  function render() {
+    $('#ph-me').innerHTML = `<h4>Moazzam <span>phone</span></h4>` + (st.sent ? bubbles([1], true) : '');
+    $('#ph-fp').innerHTML = `<h4>Fan <span>${st.phoneOn ? 'phone' : 'phone (off)'}</span></h4>` + bubbles(st.phoneHas, false);
+    $('#ph-fl').innerHTML = `<h4>Fan <span>laptop</span></h4>` + bubbles(st.laptopHas, false);
+    $('#ph-fp').classList.toggle('off', !st.phoneOn);
+  }
+  const logEl = $('#ch-log');
+  function deliver(seq) {
+    st.laptopHas.push(seq);
+    log(logEl, `Pushed seq ${seq} to the laptop's gateway. Laptop stores it and acks.`, 'ok');
+    if (st.phoneOn) { st.phoneHas.push(seq); log(logEl, `Pushed seq ${seq} to the phone's gateway.`, 'ok'); }
+    else log(logEl, 'Phone has no live connection. Push notification queued; it will sync when it comes online.', 'warn');
+  }
+  $('#ch-send').addEventListener('click', () => {
+    if (st.sent) return log(logEl, 'Already sent. Reset to try another situation.', 'info');
+    st.phoneOn = !$('#ch-off').checked;
+    const dedupe = $('#ch-dedupe').checked, lost = $('#ch-lost').checked;
+    st.sent = true; st.lost = lost;
+    log(logEl, 'Moazzam sends, with client_msg_id c-7f3. Stored as seq 42.', 'info');
+    st.stored.push(42); deliver(42);
+    if (lost) {
+      log(logEl, 'The ack never reaches Moazzam\'s phone (a tunnel). After 5 s the app resends c-7f3.', 'warn');
+      if (dedupe) log(logEl, 'Server finds c-7f3 already stored in this conversation: returns seq 42 again. Nothing new delivered.', 'ok');
+      else { log(logEl, 'No dedupe: stored again as seq 43 and delivered again.', 'bad'); st.stored.push(43); deliver(43); challenge($('#ch-ch1'), true); }
+    }
+    st.ticks = '✓';
+    log(logEl, 'Ack reaches Moazzam: one tick (stored on the server).', 'ok');
+    if (st.laptopHas.length) { st.ticks = '✓✓'; log(logEl, 'Laptop\'s delivery receipt arrives: two ticks.', 'ok'); }
+    render();
+  });
+  $('#ch-on').addEventListener('click', () => {
+    if (st.phoneOn) return log(logEl, 'The phone is already on.', 'info');
+    st.phoneOn = true;
+    const missing = st.stored.filter(s => !st.phoneHas.includes(s));
+    log(logEl, `Phone connects and syncs: "after seq 41 in this chat?" Server returns ${missing.length ? missing.map(s => 'seq ' + s).join(', ') : 'nothing new'}.`, 'ok');
+    st.phoneHas.push(...missing);
+    render(); check();
+  });
+  $('#ch-read').addEventListener('click', () => {
+    if (!st.laptopHas.length) return log(logEl, 'Nothing to read yet.', 'info');
+    st.read = true; st.ticks = '✓✓ read';
+    log(logEl, `Laptop reports "read up to ${Math.max(...st.laptopHas)}". Moazzam sees it as read. The phone also marks it read on next sync.`, 'ok');
+    render(); check();
+  });
+  function check() {
+    const ok = st.lost && $('#ch-dedupe').checked && $('#ch-off').checked && st.phoneOn && st.phoneHas.length === 1 && st.laptopHas.length === 1 && st.read;
+    if (ok) challenge($('#ch-ch2'), true);
+  }
+  $('#ch-reset').addEventListener('click', () => { reset(); log(logEl, 'Reset.', 'info'); });
+  ['#ch-off', '#ch-lost', '#ch-dedupe'].forEach(id => $(id).addEventListener('change', () => { if (!st.sent) reset(); }));
+  reset();
+})();
+</script>
+</body>
+</html>

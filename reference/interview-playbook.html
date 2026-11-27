@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Interview Playbook | System Design Notes</title>
+<meta name="description" content="Everything from the course on one page: how to run a system design interview, an estimation calculator, numbers worth memorising, which building block solves which problem, and practice questions mapped to lessons.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .calc { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 18px; }
+  .calc label { display: grid; gap: 4px; font-size: .86rem; font-weight: 700; }
+  .calc input, .calc select { font: 600 .95rem var(--mono); padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink); width: 100%; }
+  .check-list { list-style: none; padding: 0; }
+  .check-list li { padding-left: 26px; position: relative; }
+  .check-list li::before { content: "?"; position: absolute; left: 0; top: 1px; width: 18px; height: 18px; border-radius: 50%; background: var(--teal-soft); color: var(--teal); font: 700 .72rem/18px var(--mono); text-align: center; }
+</style>
+</head>
+<body data-page="interview-playbook">
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Reference</a> / Interview playbook</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">∑</div>
+  <div>
+    <p class="lesson-kicker">Reference</p>
+    <h1>The interview playbook</h1>
+    <p class="lesson-dek">The whole course, condensed for the week before an interview: how to spend the 45 minutes, a calculator for the estimates, the numbers worth knowing by heart, and which building block answers which problem.</p>
+    <ul class="lesson-facts">
+      <li><b>15 min</b> skim, then keep it open</li>
+      <li>Every section links back to the full lesson</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="On this page">
+    <details open>
+      <summary>On this page</summary>
+      <p class="outline-title">On this page</p>
+      <ol>
+        <li><a href="#shape">The shape of 45 minutes</a></li>
+        <li><a href="#questions">Questions to ask first</a></li>
+        <li><a href="#calculator">Estimation calculator</a></li>
+        <li><a href="#numbers">Numbers worth knowing</a></li>
+        <li><a href="#blocks">Problem → building block</a></li>
+        <li><a href="#tradeoffs">Trade-offs to name out loud</a></li>
+        <li><a href="#mistakes">Ten common mistakes</a></li>
+        <li><a href="#practice">Practice questions</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="shape">
+      <h2>The shape of 45 minutes</h2>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 150" role="img" aria-labelledby="sh">
+          <title id="sh">Time plan: requirements 5 minutes, estimates 5, high-level design 10, deep dive 15, bottlenecks and wrap-up 10.</title>
+          <rect x="20" y="40" width="80" height="50" rx="8" class="n-teal"/><text x="60" y="62" class="t-b mid">require</text><text x="60" y="78" class="t-s mid">5 min</text>
+          <rect x="104" y="40" width="80" height="50" rx="8" class="n-amber"/><text x="144" y="62" class="t-b mid">estimate</text><text x="144" y="78" class="t-s mid">5 min</text>
+          <rect x="188" y="40" width="160" height="50" rx="8" class="n-violet"/><text x="268" y="62" class="t-b mid">high-level design</text><text x="268" y="78" class="t-s mid">10 min</text>
+          <rect x="352" y="40" width="240" height="50" rx="8" class="n-green"/><text x="472" y="62" class="t-b mid">deep dive (their choice)</text><text x="472" y="78" class="t-s mid">15 min</text>
+          <rect x="596" y="40" width="144" height="50" rx="8" class="n-red"/><text x="668" y="62" class="t-b mid">bottlenecks, wrap</text><text x="668" y="78" class="t-s mid">10 min</text>
+          <text x="20" y="124" class="t-m">Talk the whole time. Write numbers down. Ask "which part would you like me to go deeper on?" before the deep dive.</text>
+        </svg>
+      </figure>
+      <p>The structure matters more than any single answer. Interviewers are watching whether you clarify before designing, whether your design follows from numbers, and whether you can name the trade-offs of your own choices. <a href="../real-systems/1-video-recommendation.html">Lesson 9</a>, <a href="../real-systems/2-url-shortener.html">lesson 16</a> and <a href="../real-systems/3-chat-system.html">lesson 17</a> are full worked examples in exactly this shape.</p>
+    </section>
+
+    <section id="questions">
+      <h2>Questions to ask first</h2>
+      <ul class="check-list">
+        <li>Who are the users, and what are the two or three core actions? (Scope down to these.)</li>
+        <li>How many daily users, and how often does each do each action? (Gives you QPS.)</li>
+        <li>What's the read-to-write ratio? (Decides caching and replication.)</li>
+        <li>How big is each thing stored, and for how long? (Gives you storage.)</li>
+        <li>What latency do users expect for the main action? (Sets the budget.)</li>
+        <li>What can be eventually consistent, and what must never be wrong? (CP vs AP per operation, <a href="../1-fundamentals/7-cap-theorem.html#per-op">lesson 7</a>.)</li>
+        <li>Is it global? (Regions, CDNs, data residency.)</li>
+        <li>Anything special: real-time, search, media, payments, abuse?</li>
+      </ul>
+    </section>
+
+    <section id="calculator">
+      <h2>Estimation calculator</h2>
+      <p>The arithmetic from every "Estimate it" puzzle in the course, in one place. Change the inputs to match the question you're practising.</p>
+      <div class="sim" id="calc-box">
+        <div class="sim-head"><h3>Back of the envelope</h3><p>Uses 100,000 seconds per day (86,400, rounded) like you would at a whiteboard.</p></div>
+        <div class="sim-stage">
+          <div class="calc">
+            <label>Daily active users<input id="c-dau" value="2000000" inputmode="numeric"></label>
+            <label>Writes per user per day<input id="c-wpu" value="2" inputmode="decimal"></label>
+            <label>Reads per write<input id="c-rw" value="100" inputmode="decimal"></label>
+            <label>Bytes per stored item<input id="c-size" value="1000" inputmode="numeric"></label>
+            <label>Years kept<input id="c-years" value="5" inputmode="decimal"></label>
+            <label>Peak / average<input id="c-peak" value="5" inputmode="decimal"></label>
+            <label>Replication factor<input id="c-repl" value="3" inputmode="numeric"></label>
+            <label>Bytes per read response<input id="c-resp" value="5000" inputmode="numeric"></label>
+          </div>
+        </div>
+        <div class="sim-readout">
+          <div><span>Writes/s (avg, peak)</span><b id="o-w">–</b></div>
+          <div><span>Reads/s (avg, peak)</span><b id="o-r">–</b></div>
+          <div><span>Storage after N years</span><b id="o-s">–</b></div>
+          <div><span>Read bandwidth at peak</span><b id="o-b">–</b></div>
+        </div>
+        <p class="predict" style="border-top:1px solid var(--rule);border-bottom:0" id="o-note"></p>
+      </div>
+    </section>
+
+    <section id="numbers">
+      <h2>Numbers worth knowing</h2>
+      <h3>Time</h3>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Operation</th><th class="num">Roughly</th><th>From</th></tr></thead>
+          <tbody>
+            <tr><td>Read from RAM</td><td class="num">100 ns</td><td><a href="../1-fundamentals/0-prerequisites.html#speed">Lesson 0</a></td></tr>
+            <tr><td>Random read, NVMe SSD</td><td class="num">20–100 µs</td><td><a href="../1-fundamentals/0-prerequisites.html#speed">Lesson 0</a></td></tr>
+            <tr><td>Round trip in one data centre</td><td class="num">0.5 ms</td><td><a href="../1-fundamentals/0-prerequisites.html#speed">Lesson 0</a></td></tr>
+            <tr><td>Redis GET over the network</td><td class="num">~0.5 ms</td><td><a href="../databases/2-caching.html#layers">Lesson 10</a></td></tr>
+            <tr><td>Indexed database query</td><td class="num">1–10 ms</td><td><a href="../1-fundamentals/1-storage.html#indexes">Lesson 1</a></td></tr>
+            <tr><td>Round trip US East ↔ Europe</td><td class="num">80–90 ms</td><td><a href="../1-fundamentals/7-cap-theorem.html#pacelc">Lesson 7</a></td></tr>
+            <tr><td>Round trip US East ↔ Australia</td><td class="num">~230 ms</td><td><a href="../networking/1-dns-and-cdns.html#cdnsim">Lesson 13</a></td></tr>
+            <tr><td>New HTTPS connection, before the first byte</td><td class="num">2–3 round trips</td><td><a href="../1-fundamentals/3-protocols.html#tcp-udp">Lesson 3</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Rough capacity of common parts</h3>
+      <p>Orders of magnitude only; real numbers depend heavily on hardware, data and query shape. In an interview, state the assumption and move on.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Component</th><th>Rough capacity per node</th></tr></thead>
+          <tbody>
+            <tr><td>Stateless app server</td><td>Hundreds to a few thousand requests/s, depending on work per request</td></tr>
+            <tr><td>Redis</td><td>~100,000 simple operations/s, more with pipelining</td></tr>
+            <tr><td>PostgreSQL / MySQL primary</td><td>Thousands of writes/s; tens of thousands of simple indexed reads/s</td></tr>
+            <tr><td>Kafka partition</td><td>Several to tens of MB/s</td></tr>
+            <tr><td>WebSocket gateway</td><td>Hundreds of thousands of mostly idle connections, if kept thin</td></tr>
+            <tr><td>Object storage (S3)</td><td>Effectively unlimited in total; AWS documents 3,500 writes and 5,500 reads per second per key prefix</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Handy conversions</h3>
+      <div class="math">1 day ≈ 100,000 s (86,400)        1 month ≈ 2.5 million s       1 year ≈ 30 million s
+1 million requests/day ≈ 12/s       2^10 ≈ 1 thousand   2^20 ≈ 1 million   2^30 ≈ 1 billion
+99.9%  → 43 min down per month      99.99% → 4.3 min per month
+62^7 ≈ 3.5 trillion (7-char base62)  Little's law: in-flight = rate × time</div>
+    </section>
+
+    <section id="blocks">
+      <h2>Problem → building block</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>If the problem is…</th><th>Reach for</th><th>Lesson</th></tr></thead>
+          <tbody>
+            <tr><td>Too many reads of the same data</td><td>Cache (cache-aside, TTL, stampede protection)</td><td><a href="../databases/2-caching.html">10</a></td></tr>
+            <tr><td>Too many requests for one server</td><td>Stateless servers behind a load balancer, autoscaling</td><td><a href="../1-fundamentals/2-scalability.html">2</a>, <a href="../1-fundamentals/4-load-balancing.html">4</a></td></tr>
+            <tr><td>Too many writes for one database</td><td>Sharding with logical shards</td><td><a href="../databases/3-replication-and-sharding.html">11</a></td></tr>
+            <tr><td>Too many reads for one database</td><td>Read replicas, with read-your-writes</td><td><a href="../databases/3-replication-and-sharding.html">11</a></td></tr>
+            <tr><td>Slow work inside a user request</td><td>Queue and background workers</td><td><a href="../1-fundamentals/0-prerequisites.html#async">0</a>, <a href="../messaging/1-queues-and-streams.html">12</a></td></tr>
+            <tr><td>Many services need to react to one event</td><td>Pub/sub or a log (Kafka), outbox pattern</td><td><a href="../messaging/1-queues-and-streams.html">12</a></td></tr>
+            <tr><td>Large files, global users</td><td>Object storage + CDN</td><td><a href="../1-fundamentals/1-storage.html">1</a>, <a href="../networking/1-dns-and-cdns.html">13</a></td></tr>
+            <tr><td>Live updates to clients</td><td>WebSockets or server-sent events</td><td><a href="../1-fundamentals/3-protocols.html">3</a>, <a href="../real-systems/3-chat-system.html">17</a></td></tr>
+            <tr><td>Abuse, scraping, runaway clients</td><td>Rate limiting at edge and gateway</td><td><a href="../patterns/1-rate-limiting.html">14</a></td></tr>
+            <tr><td>Spreading keys over changing servers</td><td>Consistent hashing, virtual nodes</td><td><a href="../databases/1-consistent-hashing.html">8</a></td></tr>
+            <tr><td>Slow tail latency from fan-out</td><td>Deadlines, partial results, hedged requests</td><td><a href="../1-fundamentals/5-latency-throughput.html">5</a></td></tr>
+            <tr><td>Surviving machine or zone failure</td><td>Replication, automatic failover, retries with jitter</td><td><a href="../1-fundamentals/6-fault-tolerance.html">6</a></td></tr>
+            <tr><td>Similarity search ("things like this")</td><td>Embeddings + approximate nearest neighbour index</td><td><a href="../real-systems/1-video-recommendation.html">9</a></td></tr>
+            <tr><td>Knowing whether it's working</td><td>RED metrics, tracing, SLOs, burn-rate alerts</td><td><a href="../patterns/2-observability.html">15</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tradeoffs">
+      <h2>Trade-offs to name out loud</h2>
+      <div class="grid-2">
+        <div class="panel"><h4>Consistency vs availability and latency</h4><p>Strong consistency costs round trips and refuses requests during partitions. Decide per operation. (<a href="../1-fundamentals/7-cap-theorem.html">Lesson 7</a>)</p></div>
+        <div class="panel"><h4>Freshness vs speed</h4><p>Every cache and replica trades staleness for speed. Say how stale is acceptable, and how you invalidate. (<a href="../databases/2-caching.html">Lesson 10</a>)</p></div>
+        <div class="panel"><h4>Push vs pull (fan-out on write vs read)</h4><p>Precompute for fast reads, or compute at read time for cheap writes. Big audiences usually need a mix.</p></div>
+        <div class="panel"><h4>Synchronous vs asynchronous</h4><p>Async makes responses fast and isolates failures, at the cost of eventual consistency and duplicate handling. (<a href="../messaging/1-queues-and-streams.html">Lesson 12</a>)</p></div>
+        <div class="panel"><h4>Simplicity vs scale</h4><p>Design for about 10× today, not 1,000×. Say what you'd change at the next order of magnitude. (<a href="../1-fundamentals/2-scalability.html#database">Lesson 2</a>)</p></div>
+        <div class="panel"><h4>Cost vs headroom</h4><p>Running hot is cheap until it's slow (<a href="../1-fundamentals/5-latency-throughput.html#queueing">the utilisation cliff</a>). Name your target utilisation.</p></div>
+      </div>
+    </section>
+
+    <section id="mistakes">
+      <h2>Ten common mistakes</h2>
+      <ol>
+        <li>Drawing boxes before asking a single question about scale.</li>
+        <li>Designing for a billion users when the question implies a million.</li>
+        <li>Saying "NoSQL because it scales" without naming the access pattern.</li>
+        <li>One consistency choice for the whole system.</li>
+        <li>A single box for the load balancer, database or queue, with no word on failure.</li>
+        <li>Caches with no invalidation story; retries with no backoff or idempotency.</li>
+        <li>Slow work (emails, video, analytics) inside the user's request.</li>
+        <li>Averages instead of percentiles; 100% as an availability target.</li>
+        <li>Spending the deep dive on one algorithm and never reaching the bottlenecks.</li>
+        <li>Going quiet. Thinking out loud is what's being assessed.</li>
+      </ol>
+    </section>
+
+    <section id="practice">
+      <h2>Practice questions</h2>
+      <p>Classic prompts, with the lessons that carry most of the answer. Try each one on paper in 45 minutes, then check yourself against the lessons.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Design…</th><th>The heart of it</th><th>Lessons</th></tr></thead>
+          <tbody>
+            <tr><td>A URL shortener</td><td>Code generation, read-heavy redirects, permanence</td><td><a href="../real-systems/2-url-shortener.html">16</a></td></tr>
+            <tr><td>WhatsApp / a chat app</td><td>Connections, ordering, delivery, sync</td><td><a href="../real-systems/3-chat-system.html">17</a>, 3, 12</td></tr>
+            <tr><td>YouTube / TikTok recommendations</td><td>Retrieval-ranking funnel, embeddings, cold start</td><td><a href="../real-systems/1-video-recommendation.html">9</a>, 13</td></tr>
+            <tr><td>A rate limiter</td><td>Algorithms, distributed counters, fail-open</td><td><a href="../patterns/1-rate-limiting.html">14</a></td></tr>
+            <tr><td>A Twitter/Instagram feed</td><td>Fan-out on write vs read, celebrity accounts, caching</td><td>10, 11, 12, 5</td></tr>
+            <tr><td>A notification system</td><td>Queues, retries, idempotency, push providers, preferences</td><td>12, 6, 14</td></tr>
+            <tr><td>A ticket booking system</td><td>Strong consistency for seats, holds with expiry, payments</td><td>1, 7, 12</td></tr>
+            <tr><td>Dropbox / file sync</td><td>Object storage, chunking, metadata DB, sync cursors</td><td>1, 13, 17</td></tr>
+            <tr><td>Uber / nearby search</td><td>Geospatial indexing, location updates at high write rates, matching</td><td>11, 2, 3</td></tr>
+            <tr><td>A distributed cache</td><td>Consistent hashing, eviction, replication, hot keys</td><td>8, 10</td></tr>
+            <tr><td>A metrics/monitoring system</td><td>Time-series writes, downsampling, cardinality, alerting</td><td>15, 11, 12</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <nav class="pager-nav" aria-label="Navigation">
+        <a class="prev" href="../real-systems/3-chat-system.html"><span>Last lesson</span><b>Designing a chat system</b></a>
+        <a class="next" href="../index.html#course"><span>Back to</span><b>The course map</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $ } = window.Course;
+  const num = id => Math.max(0, Number(String($(id).value).replace(/[, _]/g, '')) || 0);
+  const rate = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : n.toFixed(n < 10 ? 1 : 0);
+  const bytes = b => { const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB']; let i = 0; while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; } return b.toFixed(b < 10 ? 1 : 0) + ' ' + u[i]; };
+  function calc() {
+    const dau = num('#c-dau'), wpu = num('#c-wpu'), rw = num('#c-rw'), size = num('#c-size'), yrs = num('#c-years'), peak = Math.max(1, num('#c-peak')), repl = Math.max(1, num('#c-repl')), resp = num('#c-resp');
+    const w = dau * wpu / 1e5, r = w * rw;
+    $('#o-w').textContent = `${rate(w)} / ${rate(w * peak)}`;
+    $('#o-r').textContent = `${rate(r)} / ${rate(r * peak)}`;
+    const store = dau * wpu * 365 * yrs * size * repl;
+    $('#o-s').textContent = bytes(store);
+    $('#o-b').textContent = bytes(r * peak * resp) + '/s';
+    const notes = [];
+    if (w * peak > 3000) notes.push('peak writes exceed one database primary: consider sharding (lesson 11)');
+    if (r * peak > 20000) notes.push('peak reads need caching and replicas (lessons 10, 11)');
+    if (store > 10e12) notes.push('over 10 TB: plan partitioning, and object storage for large items (lessons 1, 11)');
+    if (r * peak * resp > 1e9) notes.push('over 1 GB/s of reads: a CDN is essential (lesson 13)');
+    $('#o-note').innerHTML = notes.length ? '<b>What these numbers suggest:</b> ' + notes.join('; ') + '.' : '<b>What these numbers suggest:</b> a single well-run database and a few app servers handle this comfortably. Say so; it\'s a strong answer.';
+  }
+  document.querySelectorAll('.calc input').forEach(i => i.addEventListener('input', calc));
+  calc();
+})();
+</script>
+</body>
+</html>

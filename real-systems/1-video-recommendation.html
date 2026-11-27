@@ -54,7 +54,7 @@
 <header class="lesson-head">
   <div class="lesson-num" aria-hidden="true">09</div>
   <div>
-    <p class="lesson-kicker">Real systems, lesson 9 of 10</p>
+    <p class="lesson-kicker">Real systems, lesson 9 of 18</p>
     <h1>Designing a recommendation system</h1>
     <p class="lesson-dek">The capstone: Crumb's "For You" feed, designed from scratch the way you'd do it in an interview. Out of two million recipe videos, choose the ten this person most wants to cook tonight, in under 200 milliseconds, for every user, every time they open the app.</p>
     <ul class="lesson-facts">
@@ -487,11 +487,11 @@ all recipes:  2,000,000 × 512 B    = 1,024,000,000 B ≈ 1 GB</div>
           <li>Fallbacks at every stage: precomputed feeds per user each hour, popular-by-region every five minutes.</li>
           <li>The cofounder's investor deck now says "Crumb knows what you want to cook tonight." Moazzam let it slide. It's mostly true.</li>
         </ul>
-        <p class="next-hook">That's the course so far: from one laptop under a desk to a multi-region system with a recommender, and every decision along the way. More lessons are in progress: caching patterns, message queues, DNS and CDNs, and rate limiting. Crumb has more to break.</p>
+        <p class="next-hook">Two weeks after launch, For You is the busiest page in the app, and almost everything on it comes from caches. At 18:00 on a Thursday, one cache entry expires at exactly the wrong moment, and a creator's allergy warning turns out to have been cached too.</p>
       </div>
       <nav class="pager-nav" aria-label="Lessons">
         <a class="prev" href="../databases/1-consistent-hashing.html"><span>Previous lesson</span><b>Consistent hashing</b></a>
-        <a class="next" href="../index.html#course"><span>You've finished the course</span><b>Back to the course map</b></a>
+        <a class="next" href="../databases/2-caching.html"><span>Next lesson</span><b>Caching</b></a>
       </nav>
     </section>
   </main>

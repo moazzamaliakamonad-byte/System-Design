@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Observability and SLOs | System Design Notes</title>
+<meta name="description" content="Metrics, logs and traces, the RED and USE methods, distributed tracing, SLIs, SLOs and error budgets, and burn-rate alerting that pages for real problems and stays quiet for blips. With an alerting simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .scn { display: grid; grid-template-columns: 170px minmax(0,1fr) 150px; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+  .scn:last-child { border-bottom: 0; }
+  .scn h4 { margin: 0; font-size: .92rem; } .scn small { display: block; color: var(--muted); font-size: .78rem; }
+  .scn svg { width: 100%; height: 56px; display: block; }
+  .scn .verdict { font: 700 .82rem var(--mono); }
+  .scn .verdict.good { color: var(--green); } .scn .verdict.bad { color: var(--red); }
+  .scn svg .err { fill: var(--red-soft); stroke: var(--red); stroke-width: 1.2; }
+  .scn svg .page { stroke: var(--violet); stroke-width: 2.5; }
+  .scn svg .page-t { fill: var(--violet); font: 700 10px var(--mono); }
+  .scn svg .base { stroke: var(--rule-strong); }
+  @media (max-width: 640px) { .scn { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body data-page="observability">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Patterns</a> / Lesson 15</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">15</div>
+  <div>
+    <p class="lesson-kicker">Patterns, lesson 15 of 18</p>
+    <h1>Observability and SLOs</h1>
+    <p class="lesson-dek">A system you can't see into is a system you can only guess about. Observability is being able to answer new questions about production without shipping new code; SLOs are deciding, in advance and in numbers, how good is good enough.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Builds on <a href="../1-fundamentals/5-latency-throughput.html">latency</a> and <a href="1-rate-limiting.html">rate limiting</a></li>
+      <li>You'll leave able to set an SLO and write alerts that people trust</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">"Slow for some people"</a></li>
+        <li><a href="#signals">Metrics, logs, traces</a></li>
+        <li><a href="#what">What to measure</a></li>
+        <li><a href="#tracing">Distributed tracing</a></li>
+        <li><a href="#slo">SLIs, SLOs and error budgets</a></li>
+        <li><a href="#alerting">Alerts people trust</a></li>
+        <li><a href="#alsim">Simulator: who gets paged?</a></li>
+        <li><a href="#incident">Incident: AWS, Dec 2021</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>"Slow for some people"</h2>
+      <p class="lede">Crumb now runs about thirty services. Each has a dashboard, most of the dashboards are green, and pagerbot sends around 200 alerts a week. Somehow that adds up to knowing less, not more.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#eng</span><span class="when">Monday, 11:00</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>11:00</time></div><div class="say"><p>support says Crumb is "slow for some people". which people? which pages?</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>11:20</time></div><div class="say"><p>Every service dashboard looks fine. Average latency normal, error rates normal. I can't tell which of the thirty services a slow request spent its time in.</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>11:22</time></div><div class="say"><p>And nobody looked at last week's pages because there were 214 of them. The disk-space alert on the analytics box fires every night and fixes itself by morning.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>11:23</time></div><div class="say"><p>so we have a lot of monitoring and no idea what's happening</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>11:23</time></div><div class="say"><p>That's a very accurate summary.</p></div></div>
+        </div>
+      </div>
+      <p>Two different gaps. The first is <em>visibility</em>: per-service dashboards can't follow one user's request across thirty services. The second is <em>judgement</em>: 214 alerts a week means none of them mean anything. This lesson fixes both.</p>
+    </section>
+
+    <section id="signals">
+      <h2>Metrics, logs and traces</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Signal</th><th>What it is</th><th>Answers</th><th>Cost</th></tr></thead>
+          <tbody>
+            <tr><td><b>Metrics</b></td><td>Numbers aggregated over time: request counts, latency histograms, CPU</td><td>"Is something wrong, and since when?"</td><td>Cheap and fixed, unless labels explode (see deep dives)</td></tr>
+            <tr><td><b>Logs</b></td><td>Timestamped records of discrete events, ideally structured (JSON)</td><td>"What exactly happened to this request?"</td><td>Grows with traffic; usually sampled or tiered</td></tr>
+            <tr><td><b>Traces</b></td><td>The path of one request through every service, with timing for each step</td><td>"Where did the time go, and which service failed?"</td><td>Usually sampled: 1–10% of requests, plus all errors</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>They're most useful linked together. A metric shows the p99 rising; you click through to example traces from that minute; a trace shows the slow span; the trace ID finds every log line that request produced, in every service. The glue is one ID, generated at the edge and passed along with every call.</p>
+    </section>
+
+    <section id="what">
+      <h2>What to measure</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal">
+          <span class="tag">RED: for every service</span>
+          <ul><li><b>Rate:</b> requests per second</li><li><b>Errors:</b> failed requests per second</li><li><b>Duration:</b> latency as a histogram, so you can read p50, p99 and p99.9</li></ul>
+          <p><small>Tom Wilkie's method. These three describe the user's experience of a service.</small></p>
+        </div>
+        <div class="panel" data-tone="amber">
+          <span class="tag">USE: for every resource</span>
+          <ul><li><b>Utilisation:</b> how busy (CPU 70%)</li><li><b>Saturation:</b> how much work is waiting (run queue, connection pool waits)</li><li><b>Errors:</b> device or resource errors</li></ul>
+          <p><small>Brendan Gregg's method. These explain <em>why</em> a service is slow.</small></p>
+        </div>
+      </div>
+      <p>Google's SRE book calls a similar set the four golden signals: latency, traffic, errors and saturation. Whatever you call them, measure from the user's side first. "Database CPU 80%" might be fine; "checkout p99 is 4 seconds" never is.</p>
+    </section>
+
+    <section id="tracing">
+      <h2>Distributed tracing</h2>
+      <p>A <strong>trace</strong> is a tree of <strong>spans</strong>. Each span is one unit of work (an HTTP call, a database query) with a start time, a duration, and a parent. The trace context (IDs) travels between services in a request header; the W3C standard is <code>traceparent</code>, and OpenTelemetry is the common way to produce it.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 260" role="img" aria-labelledby="tr">
+          <title id="tr">Waterfall trace of a slow feed request: the gateway span lasts 2.3 seconds; inside, the feed service calls the recipe service once, then calls the profile service 40 times in sequence, each about 50 ms. That N+1 pattern accounts for most of the time.</title>
+          <text x="20" y="22" class="t-m">trace 4bf92f3577b34da6 · GET /feed · Android 8.14 · region: ap-south</text>
+          <line x1="200" y1="34" x2="200" y2="250" class="l-faint"/>
+          <text x="200" y="250" class="t-s">0 ms</text><text x="740" y="250" class="t-s end">2,300 ms</text>
+          <text x="20" y="54" class="t">gateway</text><rect x="200" y="42" width="540" height="16" rx="3" class="n-violet"/>
+          <text x="32" y="80" class="t">feed-service</text><rect x="204" y="68" width="532" height="16" rx="3" class="n-teal"/>
+          <text x="44" y="106" class="t">recipe-svc</text><rect x="210" y="94" width="28" height="16" rx="3" class="n"/>
+          <text x="44" y="132" class="t">profile-svc ×40</text>
+          <g id="nplus1"></g>
+          <text x="44" y="180" class="t">like-counts</text><rect x="712" y="168" width="18" height="16" rx="3" class="n"/>
+          <rect x="240" y="196" width="480" height="34" rx="6" class="n-red"/>
+          <text x="480" y="217" class="t-red mid">40 sequential calls, one per recipe author: 2,000 ms of the 2,300</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> The trace that found Crumb's problem in ten minutes. An older Android version fetched each recipe author's profile one call at a time, the classic N+1 pattern. No per-service dashboard showed it, because each individual call was fast; only the trace showed forty of them in a row.</figcaption>
+      </figure>
+      <p><strong>Sampling</strong> keeps costs sane. <em>Head sampling</em> decides at the start (keep 5% of traces), cheap but it misses most rare failures. <em>Tail sampling</em> decides at the end, keeping every trace that was slow or failed plus a small share of normal ones. It needs a collector that buffers spans briefly, and it keeps exactly the traces you'll want.</p>
+    </section>
+
+    <section id="slo">
+      <h2>SLIs, SLOs and error budgets</h2>
+      <dl class="defs">
+        <dt>SLI</dt><dd>A service level <em>indicator</em>: a measurement of user experience, as a ratio of good events to all events. "Share of feed requests that succeed in under 300 ms."</dd>
+        <dt>SLO</dt><dd>A service level <em>objective</em>: the target for that SLI over a window. "99.9% of feed requests succeed in under 300 ms, over 30 days."</dd>
+        <dt>SLA</dt><dd>A service level <em>agreement</em>: a contract with consequences (refunds) if missed. Always looser than the internal SLO, so you find out first.</dd>
+        <dt>Error budget</dt><dd>100% minus the SLO. At 99.9%, 0.1% of requests may fail. That's the budget.</dd>
+      </dl>
+      <p>The budget is the clever part, because it turns arguments into arithmetic. While there's budget left, teams ship features and take risks. When it's spent, the priority switches to reliability until it recovers. "Should we freeze deploys?" stops being a debate between product and engineering and becomes a number everyone can see.</p>
+      <div class="callout" data-kind="warn">
+        <span class="callout-title">100% is the wrong target</span>
+        <p>Users can't tell 99.99% from 100%: their own Wi-Fi and phone are less reliable than that. Chasing the last fraction costs enormously and blocks every change. Pick the lowest SLO users would actually be happy with, and spend the rest on shipping.</p>
+      </div>
+    </section>
+
+    <section id="alerting">
+      <h2>Alerts people trust</h2>
+      <p>The rule from Google's SRE practice: <strong>page on symptoms users feel, not causes</strong>. "Disk 90% full" on a box that cleans itself every night is a cause, not a symptom, and it isn't urgent. Every page should be urgent, actionable, and new. Everything else goes to a ticket or a dashboard.</p>
+      <p>Alerting on the error budget does this well. The <strong>burn rate</strong> is how fast you're spending the budget compared with an even pace: a burn rate of 1 uses exactly the whole budget over the 30 days; a burn rate of 14.4 would use it all in about two days. The Google SRE workbook's recommended pattern pages on two kinds of trouble:</p>
+      <ul>
+        <li><strong>Fast burn:</strong> burn rate over 14.4, measured over the last hour <em>and</em> the last 5 minutes (2% of the monthly budget gone in an hour). Catches outages within minutes.</li>
+        <li><strong>Slow burn:</strong> burn rate over 6, over the last 6 hours <em>and</em> the last 30 minutes (5% of the budget in six hours). Catches slow leaks that never look dramatic.</li>
+      </ul>
+      <p>The short window in each pair makes the alert stop quickly once the problem is fixed. The long window keeps one brief blip from paging anyone.</p>
+    </section>
+
+    <section id="alsim">
+      <h2>Simulator: who gets paged?</h2>
+      <div class="sim" id="alsim-box">
+        <div class="sim-head">
+          <h3>Three things that happen to Crumb's feed this month</h3>
+          <p>SLO: 99.9% of feed requests succeed over 30 days (an error budget of 0.1%, about 43 minutes of total failure). Red shows the error rate; a purple line marks when someone gets paged.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> an alert that fires when the error rate is above 1% for a minute sounds sensible. Which of these three will it get wrong?</p>
+        <div class="sim-stage" id="scns"></div>
+        <div class="sim-controls">
+          <div class="seg" id="al-rule" role="group" aria-label="Alert rule">
+            <button type="button" data-value="naive" aria-pressed="true">Error rate &gt; 1% for 1 min</button>
+            <button type="button" data-value="fast" aria-pressed="false">Fast burn only</button>
+            <button type="button" data-value="multi" aria-pressed="false">Fast burn + slow burn</button>
+          </div>
+        </div>
+        <div class="sim-readout">
+          <div><span>Real problems caught</span><b id="al-caught">–</b></div>
+          <div><span>Pointless pages</span><b id="al-noise">–</b></div>
+          <div><span>Budget lost before the leak was caught</span><b id="al-leak">–</b></div>
+        </div>
+        <div class="challenge" id="al-ch"><span class="challenge-mark"></span><div><b>Challenge: page for both real problems, and for nothing else.</b></div></div>
+      </div>
+      <p>The threshold alert fails both ways: it wakes someone for a three-minute blip that cost almost nothing, and it never notices a 0.8% error leak that quietly eats most of the month's budget. Burn-rate alerts measure what actually matters: how fast promises to users are being broken.</p>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">SERVICE EVENT SUMMARY</span>
+          <h3>AWS us-east-1: the outage that blinded its own monitoring</h3>
+          <span class="incident-date">7 Dec 2021</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Region</dt><dd>us-east-1</dd></div>
+          <div><dt>Network restored</dt><dd>About 7 hours later</dd></div>
+          <div><dt>Trigger</dt><dd>Automated scaling</dd></div>
+          <div><dt>Hardest part</dt><dd>Seeing the problem</dd></div>
+        </dl>
+        <div class="incident-body">
+          <ol class="timeline">
+            <li><time>07:30 PST</time>An automated activity to scale capacity of a service in AWS's main network triggered unexpected behaviour from a large number of clients in AWS's separate internal network. A surge of connections overwhelmed the devices linking the two networks.</li>
+            <li><time>immediately</time>The congestion also cut off the real-time monitoring data AWS's operators relied on. They had to diagnose a network problem without their usual view of the network, working from logs instead.</li>
+            <li><time>hours</time>Teams moved internal traffic away and identified the source. Because the problem was in the internal network, many AWS services' control systems were impaired, and so were the tools used to post updates to the public status page.</li>
+            <li><time>14:22 PST</time>Network devices fully recovered. Some services took longer to work through backlogs.</li>
+          </ol>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> observability is a system that must survive the failures it's meant to show you. Crumb sends metrics, logs and traces to a provider outside its own cloud region, keeps the status page on separate infrastructure, and practises diagnosing with the dashboards switched off.</p>
+        <p class="incident-src">Source: AWS, "Summary of the AWS Service Event in the Northern Virginia (US-EAST-1) Region", December 2021.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="43.2" data-unit="minutes">
+        <h3>How big is the error budget?</h3>
+        <p>Crumb's feed SLO is 99.9% availability over a 30-day window. If the feed were completely down, how many minutes of downtime would use up the whole month's budget?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">minutes in 30 days:  30 × 24 × 60  = 43,200
+budget:              43,200 × 0.001 = 43.2 minutes</div>
+            <p>About 43 minutes. One badly handled deploy can use most of it. That's why the fast-burn alert fires within minutes: at 100% errors, a burn rate of 1,000 spends 2% of the month's budget in under a minute. A 99.99% SLO would leave only 4.3 minutes, which is less than the time it takes most humans to log in and look.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Cardinality: the metric bill that explodes <small>labels</small></summary>
+        <div class="deep-body">
+          <p>Each unique combination of metric labels is a separate time series. <code>requests{route, status}</code> might be a few hundred series. Add <code>user_id</code> and it's millions, which is slow and very expensive in Prometheus-style systems. Keep metric labels to bounded sets (route, status class, region); put unbounded details (user, recipe, trace ID) in logs and traces, which are built for them.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Latency SLOs <small>not just errors</small></summary>
+        <div class="deep-body">
+          <p>"Up" isn't enough: a feed that takes 8 seconds is effectively down. Define latency SLIs as ratios too: "99% of feed requests complete in under 300 ms". Then a slow request counts against the budget just like a failed one, and the same burn-rate alerts work. Measure it from histograms, never from averages (<a href="../1-fundamentals/5-latency-throughput.html#percentiles">lesson 5</a>).</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Structured logs <small>logs that machines can read</small></summary>
+        <div class="deep-body">
+          <p><code>{"level":"warn","msg":"payment retry","trace_id":"4bf9…","booking_id":881,"attempt":2}</code> beats <code>WARN payment retry for booking 881 (attempt 2)</code>, because you can filter and aggregate by field. Always include the trace ID. Log at boundaries (request in, dependency call failed, request out) rather than on every line, and never log secrets or personal data you don't need.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Runbooks and on-call health <small>people</small></summary>
+        <div class="deep-body">
+          <p>Every page should link to a runbook: what this alert means, how to confirm it, the first three things to try. Track pages per on-call shift; more than about two incidents per shift means people stop thinking clearly. Hold blameless reviews after incidents, focused on how the system let a mistake through rather than who made it.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: a traced call and a burn-rate alert</h2>
+<pre class="code" data-lang="python">from opentelemetry import trace
+
+tracer = trace.get_tracer("feed-service")
+
+def build_feed(user):
+    with tracer.start_as_current_span("build_feed") as span:
+        span.set_attribute("user.region", user.region)            # bounded values only
+        recipes = recipe_client.for_user(user.id)                  # auto-instrumented: child span,
+        authors = profile_client.batch_get([r.author_id for r in recipes])   # traceparent header sent
+        span.set_attribute("feed.items", len(recipes))
+        return render(recipes, authors)                            # one batched call, not 40</pre>
+<pre class="code" data-lang="yaml" data-file="alerts/feed-slo.yaml">groups:
+  - name: feed-slo
+    rules:
+      - alert: FeedErrorBudgetFastBurn        # 2% of the monthly budget in 1 hour
+        expr: |
+          (sum(rate(feed_requests_failed[1h])) / sum(rate(feed_requests_total[1h]))) > (14.4 * 0.001)
+          and
+          (sum(rate(feed_requests_failed[5m])) / sum(rate(feed_requests_total[5m]))) > (14.4 * 0.001)
+        labels: { severity: page }
+        annotations: { runbook: "https://runbooks.crumb.internal/feed-slo" }
+      - alert: FeedErrorBudgetSlowBurn        # 5% of the monthly budget in 6 hours
+        expr: |
+          (sum(rate(feed_requests_failed[6h])) / sum(rate(feed_requests_total[6h]))) > (6 * 0.001)
+          and
+          (sum(rate(feed_requests_failed[30m])) / sum(rate(feed_requests_total[30m]))) > (6 * 0.001)
+        labels: { severity: page }</pre>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"RED metrics per service, traces with tail sampling, structured logs keyed by trace ID."</li><li>"SLO of 99.9% of requests under 300 ms; burn-rate alerts page, everything else is a ticket."</li><li>"Monitoring runs outside the system it watches."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>"We'll add monitoring" with no metrics, SLOs or alerting strategy.</li><li>Alerting on CPU and disk instead of user-facing symptoms.</li><li>Targeting 100% availability.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">A request is slow, and it passed through 12 services. Which signal tells you where the time went most directly?</p>
+          <div class="q-options">
+            <button data-why="Per-service metrics show aggregates, not one request's path.">Per-service CPU metrics.</button>
+            <button data-why="Logs help once you know where to look, especially joined by trace ID.">Searching each service's logs.</button>
+            <button data-why="A trace shows every span of that request with its timing, in one waterfall.">A distributed trace of that request.</button>
+            <button data-why="Uptime checks only say whether endpoints respond.">An uptime check.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">With a 99.9% SLO over 30 days, what does a burn rate of 1 mean?</p>
+          <div class="q-options">
+            <button data-why="Burn rate 1 spends the budget at exactly the pace that uses all of it by the end of the window.">You'll use exactly the whole error budget over the 30 days.</button>
+            <button data-why="That would be a burn rate of 0.">No errors are occurring.</button>
+            <button data-why="That's a burn rate of about 30.">The budget will be gone in a day.</button>
+            <button data-why="Burn rate is relative to the budget, not an absolute error rate.">The error rate is 1%.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">Why add <code>user_id</code> to logs and traces but not to metric labels?</p>
+          <div class="q-options">
+            <button data-why="It's about cost, not privacy rules alone.">Metrics systems can't store strings.</button>
+            <button data-why="Users can be identified in either; the concern is cardinality.">Logs are more secure.</button>
+            <button data-why="Both are useful; it's about which system handles high cardinality.">User IDs aren't useful for debugging.</button>
+            <button data-why="Each label value creates a separate time series; millions of users means millions of series. Logs and traces handle unbounded values well.">Every label value creates a new time series, so unbounded labels explode metric costs.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">Why pair a long window (1 hour) with a short window (5 minutes) in a burn-rate alert?</p>
+          <div class="q-options">
+            <button data-why="Both windows must be over the threshold, which makes it stricter, not more sensitive.">To page twice as often.</button>
+            <button data-why="The long window ignores brief blips; the short window makes the alert stop quickly once the problem is fixed.">The long window ignores brief blips; the short one lets the alert clear soon after recovery.</button>
+            <button data-why="Both use the same metric data.">Because the two windows come from different data sources.</button>
+            <button data-why="It isn't a regulatory requirement.">Regulations require two windows.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">During AWS's December 2021 event, what made diagnosis especially hard?</p>
+          <div class="q-options">
+            <button data-why="Staffing wasn't the issue.">The outage happened at night.</button>
+            <button data-why="The cause was congestion, not a code change.">A bad deploy had removed logging.</button>
+            <button data-why="The congestion also cut off the real-time monitoring data operators depended on.">The network congestion also cut off the operators' real-time monitoring data.</button>
+            <button data-why="Monitoring existed; it was unavailable when needed.">AWS had no monitoring for that network.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Fewer alerts, more answers</h2>
+        <ul>
+          <li>OpenTelemetry in every service, with tail sampling: all slow and failed traces kept, 2% of the rest. The N+1 in the old Android app was found in ten minutes and fixed with a batch endpoint.</li>
+          <li>SLOs for the feed, recipe pages, bookings and login, each with fast- and slow-burn alerts. Those are the only pages.</li>
+          <li>Pages per week: from 214 to 6. Everything else became a ticket or was deleted, including the nightly disk alert.</li>
+          <li>Telemetry and the status page run outside Crumb's own infrastructure.</li>
+        </ul>
+        <p class="next-hook">With the platform finally visible and steady, the cofounder has a new feature request, and has already printed 10,000 restaurant menus with a QR code for it: short links. <code>crumb.to/x7Gk2</code>, working forever.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="1-rate-limiting.html"><span>Previous lesson</span><b>Rate limiting</b></a>
+        <a class="next" href="../real-systems/2-url-shortener.html"><span>Next lesson</span><b>Designing a URL shortener</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge, seg } = window.Course;
+  const NS = 'http://www.w3.org/2000/svg';
+  // Figure 1: N+1 spans
+  const g = $('#nplus1');
+  for (let i = 0; i < 40; i++) { const r = document.createElementNS(NS, 'rect'); r.setAttribute('x', 240 + i * 11.8); r.setAttribute('y', 120); r.setAttribute('width', 10); r.setAttribute('height', 16); r.setAttribute('rx', 2); r.setAttribute('class', 'n-amber'); g.appendChild(r); }
+
+  const BUDGET = 0.001; // 99.9%
+  // Each scenario: error rate as a function of minutes since it started, and its duration.
+  const SCN = [
+    { key: 'outage', name: 'Bad deploy', note: '100% errors for 20 min', real: true, dur: 20, rate: () => 1.0, span: 60 },
+    { key: 'leak', name: 'Slow leak', note: '0.8% errors for 3 days', real: true, dur: 3 * 1440, rate: () => 0.008, span: 3 * 1440 + 600 },
+    { key: 'blip', name: 'Blip', note: '10% errors for 3 min', real: false, dur: 3, rate: () => 0.10, span: 60 }
+  ];
+  const windowAvg = (s, t, w) => { const from = Math.max(0, t - w), to = Math.min(t, s.dur); return to <= from ? 0 : s.rate() * (to - from) / w; };
+  function firstPage(s, rule) {
+    const step = s.key === 'leak' ? 5 : 0.25;
+    let above = 0;
+    for (let t = step; t <= s.span; t += step) {
+      if (rule === 'naive') { const cur = t <= s.dur ? s.rate() : 0; above = cur > 0.01 ? above + step : 0; if (above >= 1) return t; }
+      else {
+        const fast = windowAvg(s, t, 60) > 14.4 * BUDGET && windowAvg(s, t, 5) > 14.4 * BUDGET;
+        const slow = rule === 'multi' && windowAvg(s, t, 360) > 6 * BUDGET && windowAvg(s, t, 30) > 6 * BUDGET;
+        if (fast || slow) return t;
+      }
+    }
+    return null;
+  }
+  const fmt = m => m < 60 ? Math.round(m) + ' min' : m < 1440 ? (m / 60).toFixed(1) + ' h' : (m / 1440).toFixed(1) + ' days';
+  const box = $('#scns');
+  SCN.forEach(s => box.insertAdjacentHTML('beforeend', `<div class="scn"><div><h4>${s.name}</h4><small>${s.note}</small></div><svg viewBox="0 0 400 56" id="sv-${s.key}" aria-hidden="true"></svg><span class="verdict" id="vd-${s.key}"></span></div>`));
+  function render(rule) {
+    let caught = 0, noise = 0, leakLost = null;
+    SCN.forEach(s => {
+      const svg = $('#sv-' + s.key); svg.innerHTML = '';
+      const x = m => 4 + m / s.span * 392;
+      const h = Math.max(6, Math.min(40, Math.sqrt(s.rate()) * 40));
+      const mk = (tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+      mk('line', { x1: 4, x2: 396, y1: 48, y2: 48, class: 'base' });
+      mk('rect', { x: x(0), y: 48 - h, width: Math.max(2, x(s.dur) - x(0)), height: h, class: 'err' });
+      const p = firstPage(s, rule);
+      const v = $('#vd-' + s.key);
+      if (p !== null) { mk('line', { x1: x(p), x2: x(p), y1: 2, y2: 50, class: 'page' }); mk('text', { x: Math.min(x(p) + 4, 340), y: 12, class: 'page-t' }, 'paged at ' + fmt(p)); }
+      if (s.real) {
+        if (p !== null) { caught++; v.textContent = 'caught after ' + fmt(p); v.className = 'verdict good'; } else { v.textContent = 'never paged'; v.className = 'verdict bad'; }
+        if (s.key === 'leak') { const t = p === null ? s.dur : p; leakLost = (s.rate() * t) / (BUDGET * 43200); }
+      } else {
+        if (p !== null) { noise++; v.textContent = 'woke someone up'; v.className = 'verdict bad'; } else { v.textContent = 'stayed quiet'; v.className = 'verdict good'; }
+      }
+    });
+    const c = $('#al-caught'); c.textContent = caught + ' of 2'; c.className = caught === 2 ? 'good' : 'bad';
+    const n = $('#al-noise'); n.textContent = noise; n.className = noise ? 'bad' : 'good';
+    const l = $('#al-leak'); l.textContent = Math.round(leakLost * 100) + '%'; l.className = leakLost < 0.3 ? 'good' : 'bad';
+    if (caught === 2 && noise === 0) challenge($('#al-ch'), true);
+  }
+  seg($('#al-rule'), render);
+  render('naive');
+})();
+</script>
+</body>
+</html>

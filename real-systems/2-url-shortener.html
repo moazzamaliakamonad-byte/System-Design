@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Designing a URL Shortener | System Design Notes</title>
+<meta name="description" content="A full design of a URL shortener: requirements, estimates, base62 codes, hashing vs counters vs random IDs, collision maths, 301 vs 302, caching hot links at the edge, analytics, and abuse. With a code-space simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .codes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .codes code { font-size: .95rem; padding: 6px 10px; }
+  .encoder { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--rule-strong); }
+  .encoder input { font: 600 1rem var(--mono); padding: 8px 10px; width: 14rem; border-radius: var(--r-sm); border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink); }
+  .encoder output { font: 700 1.1rem var(--mono); color: var(--teal); }
+</style>
+</head>
+<body data-page="url-shortener">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Real systems</a> / Lesson 16</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">16</div>
+  <div>
+    <p class="lesson-kicker">Real systems, lesson 16 of 18</p>
+    <h1>Designing a URL shortener</h1>
+    <p class="lesson-dek">The most famous system design interview question looks like a weekend project: turn a long URL into a short one. It's a good question because the interesting parts hide in the details: how codes are made, how redirects stay fast, and what "permanent" really commits you to.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Uses lessons 1, 8, 10, 12, 13 and 14</li>
+      <li>You'll leave able to give a complete, well-reasoned answer to this question</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">10,000 printed menus</a></li>
+        <li><a href="#requirements">Requirements</a></li>
+        <li><a href="#estimates">Estimates</a></li>
+        <li><a href="#api">API and redirect codes</a></li>
+        <li><a href="#codes">Making short codes</a></li>
+        <li><a href="#codesim">Simulator: the code space</a></li>
+        <li><a href="#architecture">The architecture</a></li>
+        <li><a href="#abuse">Abuse and safety</a></li>
+        <li><a href="#incident">Field report: goo.gl</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>10,000 printed menus</h2>
+      <p class="lede">Creators want short links to put in video captions, on social posts, and printed on restaurant menus as QR codes. The cofounder, as usual, is ahead of the engineering.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#product</span><span class="when">Thursday, 15:00</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>15:00</time></div><div class="say"><p>great news: three restaurant chains are printing Crumb QR codes on their menus. 10,000 menus. the codes point at crumb.to/something</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>15:01</time></div><div class="say"><p>crumb.to doesn't do anything yet.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>15:01</time></div><div class="say"><p>the menus ship in three weeks. and they're laminated, so the links need to work for like ten years</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>15:03</time></div><div class="say"><p>Ten years is the interesting part. A link printed on paper can never be updated or fixed. Whatever we build, we're promising to keep it running for as long as those menus exist.</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>15:05</time></div><div class="say"><p>Fine. Requirements first, then estimates. The classic interview question, except someone already printed the answer.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="requirements">
+      <h2>Step 1: requirements</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal">
+          <h4>Functional</h4>
+          <ul>
+            <li>Create a short link for a long URL; optionally choose a custom alias (<code>crumb.to/nanis-daal</code>).</li>
+            <li>Visiting the short link redirects to the long URL.</li>
+            <li>Creators see click counts by day, country and source.</li>
+            <li>Links can be disabled (for abuse), but codes are never reused.</li>
+          </ul>
+        </div>
+        <div class="panel" data-tone="amber">
+          <h4>Non-functional</h4>
+          <ul>
+            <li>Redirects are fast: p99 under 50 ms, served near the user.</li>
+            <li>Redirects are extremely available, above the main app: 99.99%.</li>
+            <li>Links last for years, through migrations, outages and company changes.</li>
+            <li>Codes are short, and not trivially guessable.</li>
+          </ul>
+        </div>
+      </div>
+      <p>The key insight comes from reading those together: <strong>redirects matter far more than creation</strong>. If link creation is down for an hour, a few creators wait. If redirects are down, every printed menu stops working. The design should let the redirect path keep running even when everything else is broken.</p>
+    </section>
+
+    <section id="estimates">
+      <h2>Step 2: estimates</h2>
+      <div class="math">new links            200,000/day  → about 2.3/s average, ~20/s peak
+redirects (100:1)    20,000,000/day → ~230/s average, ~2,000/s peak
+links after 5 years  200,000 × 365 × 5 ≈ 365 million
+storage per link     ~500 bytes (code, URL, owner, timestamps)
+total                365M × 500 B ≈ 180 GB</div>
+      <p>None of this is big. 2,000 redirects per second fits on a couple of servers, and 180 GB fits on one database. That's the honest answer, and saying it is a strength in an interview. The design challenges are code generation, latency worldwide, availability, and abuse, not raw scale.</p>
+    </section>
+
+    <section id="api">
+      <h2>Step 3: API, and 301 vs 302</h2>
+<pre class="code" data-lang="bash" data-file="API">POST /api/links            {"url": "https://crumb.app/recipes/41?utm_source=menu", "alias": null}
+                         → 201 {"code": "x7Gk2Qa", "short_url": "https://crumb.to/x7Gk2Qa"}
+
+GET  /x7Gk2Qa            → 302 Found
+                           Location: https://crumb.app/recipes/41?utm_source=menu
+                           Cache-Control: public, max-age=300</pre>
+      <div class="grid-2">
+        <div class="panel" data-tone="red"><span class="tag">301 Moved Permanently</span><p>Browsers may cache it forever and never ask again. Faster for repeat visits, but you can never change the destination for those users, and you stop seeing their clicks.</p></div>
+        <div class="panel" data-tone="green"><span class="tag">302 Found (or 307)</span><p>A temporary redirect: browsers ask each time. With a short <code>Cache-Control</code>, the CDN can still answer for a few minutes, so you keep the ability to change or disable a link and to count clicks.</p></div>
+      </div>
+      <p>Crumb uses 302 with a five-minute CDN cache. Being able to disable a link that was later hijacked for phishing is worth more than shaving a redirect off repeat visits.</p>
+    </section>
+
+    <section id="codes">
+      <h2>Step 4: making short codes</h2>
+      <p>Codes use <strong>base62</strong>: the characters <code>0–9</code>, <code>a–z</code> and <code>A–Z</code>. URL-safe, and each character carries about 5.95 bits. Seven characters give 62<sup>7</sup> ≈ 3.5 trillion codes. The real question is how to pick them.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Approach</th><th>How</th><th>Strengths</th><th>Problems</th></tr></thead>
+          <tbody>
+            <tr><td><b>Hash the URL</b></td><td>First 7 base62 characters of a hash of the long URL</td><td>Same URL gives the same code; no coordination</td><td>Truncated hashes collide; two creators shortening one URL share a code (and its analytics)</td></tr>
+            <tr><td><b>Counter</b></td><td>A global ID (from a database or ID service), base62-encoded</td><td>Never collides; shortest possible codes</td><td>Sequential codes are guessable (<code>x7Gk2Qa</code>, <code>x7Gk2Qb</code>…); the counter needs to scale</td></tr>
+            <tr><td><b>Random + check</b></td><td>Generate random characters; insert only if the code is unused</td><td>Unguessable; no coordination</td><td>Collisions become more likely as the space fills; each create needs a uniqueness check</td></tr>
+            <tr><td><b>Counter + shuffle</b></td><td>A counter, passed through a reversible scramble (a bijection) before encoding</td><td>Never collides, and doesn't look sequential</td><td>Slightly more to explain; the scramble key must never change</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A counter doesn't need a single global sequence: the ID service hands each app server a <strong>range</strong> of IDs (say, 10,000 at a time), so servers allocate locally and only touch the database once per range. Losing a server loses at most an unused range, which is harmless.</p>
+    </section>
+
+    <section id="codesim">
+      <h2>Simulator: the code space</h2>
+      <div class="sim" id="codesim-box">
+        <div class="sim-head">
+          <h3>How long should a code be?</h3>
+          <p>Choose a code length and how many links exist. For random codes, see how likely the next new code is to collide with an existing one. For counters, see what consecutive codes look like.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> 6 characters give 56 billion codes. After 365 million links, is a random 6-character code still safe to use without a check?</p>
+        <div class="sim-stage">
+          <div class="sim-readout" style="border-top:0">
+            <div><span>Possible codes</span><b id="cs-space">–</b></div>
+            <div><span>Space used</span><b id="cs-used">–</b></div>
+            <div><span>Next random code collides</span><b id="cs-next">–</b></div>
+            <div><span>Collisions so far (random)</span><b id="cs-coll">–</b></div>
+          </div>
+          <p class="figcap">Five consecutive links, as their codes would appear:</p>
+          <div class="codes" id="cs-codes"></div>
+          <div class="encoder">
+            <label for="cs-num"><b>Encode any number:</b></label>
+            <input id="cs-num" inputmode="numeric" value="125">
+            <span>→</span><output id="cs-enc">21</output>
+          </div>
+        </div>
+        <div class="sim-controls">
+          <div class="range"><label for="cs-len">Code length <output id="cs-len-o">7</output></label><input id="cs-len" type="range" min="4" max="9" value="7"></div>
+          <div class="range"><label for="cs-n">Links created <output id="cs-n-o">365 million</output></label><input id="cs-n" type="range" min="3" max="11" step="0.01" value="8.56"></div>
+          <div class="seg" id="cs-mode" role="group" aria-label="Code strategy">
+            <button type="button" data-value="random" aria-pressed="true">Random</button>
+            <button type="button" data-value="counter" aria-pressed="false">Counter</button>
+            <button type="button" data-value="shuffle" aria-pressed="false">Counter + shuffle</button>
+          </div>
+        </div>
+        <div class="challenge" id="cs-ch1"><span class="challenge-mark"></span><div><b>Challenge 1:</b> find the shortest random-code length where, after 365 million links, a new code collides less than 0.1% of the time.</div></div>
+        <div class="challenge" id="cs-ch2"><span class="challenge-mark"></span><div><b>Challenge 2:</b> get codes that never collide <em>and</em> don't look sequential.</div></div>
+      </div>
+      <p>"Collisions so far" uses the birthday approximation, <em>n² / 2N</em>, and it's always bigger than intuition expects. Even when the space is barely used, random codes start colliding regularly well before it fills. That's fine with a uniqueness check and a retry, as long as you know it's happening.</p>
+    </section>
+
+    <section id="architecture">
+      <h2>Step 5: the architecture</h2>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 300" role="img" aria-labelledby="ua">
+          <title id="ua">Read path: the phone hits the CDN edge, which serves cached redirects; misses go to the redirect service, which checks Redis, then the link store. Click events go to Kafka for analytics. Write path: the API service gets ID ranges from the ID allocator, checks the URL with a safety scanner, and writes to the link store.</title>
+          <defs><marker id="uaa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker>
+          <marker id="uat" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head-teal"/></marker></defs>
+          <text x="20" y="22" class="t-teal">READ PATH: crumb.to/x7Gk2Qa, ~2,000/s, must never stop</text>
+          <rect x="20" y="40" width="90" height="48" rx="8" class="n-amber"/><text x="65" y="68" class="t-b mid">phone</text>
+          <path d="M110 64 H 146" class="l-teal" marker-end="url(#uat)"/>
+          <rect x="150" y="40" width="120" height="48" rx="8" class="n-violet"/><text x="210" y="60" class="t-b mid">CDN edge</text><text x="210" y="76" class="t-s mid">302 cached 5 min</text>
+          <path d="M270 64 H 306" class="l-teal" marker-end="url(#uat)"/><text x="288" y="56" class="t-s mid">miss</text>
+          <rect x="310" y="40" width="130" height="48" rx="8" class="n-teal"/><text x="375" y="60" class="t-b mid">redirect svc</text><text x="375" y="76" class="t-s mid">stateless, many</text>
+          <path d="M440 64 H 476" class="l" marker-end="url(#uaa)"/>
+          <rect x="480" y="40" width="100" height="48" rx="8" class="n"/><text x="530" y="60" class="t-b mid">Redis</text><text x="530" y="76" class="t-s mid">hot codes</text>
+          <path d="M580 64 H 616" class="l" marker-end="url(#uaa)"/>
+          <rect x="620" y="40" width="120" height="48" rx="8" class="n-green"/><text x="680" y="60" class="t-b mid">link store</text><text x="680" y="76" class="t-s mid">replicated</text>
+          <path d="M375 88 V 128" class="l dash" marker-end="url(#uaa)"/><text x="385" y="112" class="t-s">click events</text>
+          <rect x="310" y="132" width="130" height="40" rx="8" class="n"/><text x="375" y="157" class="t-b mid">Kafka</text>
+          <path d="M440 152 H 476" class="l" marker-end="url(#uaa)"/>
+          <rect x="480" y="132" width="160" height="40" rx="8" class="n"/><text x="560" y="157" class="t mid">click aggregates</text>
+          <path d="M20 196 H 740" class="l-faint dash"/>
+          <text x="20" y="220" class="t-amber">WRITE PATH: ~20/s, can be briefly unavailable</text>
+          <rect x="20" y="236" width="90" height="48" rx="8" class="n-amber"/><text x="65" y="264" class="t-b mid">creator</text>
+          <path d="M110 260 H 146" class="l" marker-end="url(#uaa)"/>
+          <rect x="150" y="236" width="120" height="48" rx="8" class="n-teal"/><text x="210" y="256" class="t-b mid">links API</text><text x="210" y="272" class="t-s mid">rate limited</text>
+          <path d="M270 248 H 306" class="l" marker-end="url(#uaa)"/>
+          <rect x="310" y="232" width="130" height="30" rx="6" class="n"/><text x="375" y="252" class="t-s mid">ID ranges</text>
+          <path d="M270 270 H 306" class="l" marker-end="url(#uaa)"/>
+          <rect x="310" y="266" width="130" height="30" rx="6" class="n"/><text x="375" y="286" class="t-s mid">URL safety check</text>
+          <path d="M230 236 V 186 H 700 V 92" class="l" marker-end="url(#uaa)"/><text x="690" y="180" class="t-s end">write code → URL</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> The redirect path is as short as possible and has no dependency on anything in the write path. Analytics are recorded asynchronously, so a Kafka problem never slows a redirect. If Redis and the link store both fail, the CDN still serves every link it has seen in the last five minutes.</figcaption>
+      </figure>
+      <ul>
+        <li><strong>Link store:</strong> a simple key-value lookup by code. A replicated key-value store (DynamoDB, Cassandra) or plain Postgres both work at this size. Replicate to more than one region for the availability target.</li>
+        <li><strong>Hot links:</strong> a menu QR code might be scanned thousands of times at dinner. The CDN plus Redis absorb that (<a href="../databases/2-caching.html">lesson 10</a>); for printed links, prefer stale-while-revalidate so an expiry never costs latency.</li>
+        <li><strong>Analytics:</strong> every redirect emits a click event to Kafka (<a href="../messaging/1-queues-and-streams.html">lesson 12</a>); consumers aggregate counts per link per day. Unique visitors use HyperLogLog sketches rather than storing every visitor.</li>
+      </ul>
+    </section>
+
+    <section id="abuse">
+      <h2>Abuse and safety</h2>
+      <p>Shorteners hide destinations, which makes them attractive for phishing and malware. A Crumb link that leads to a fake bank page damages Crumb's domain, and can get <code>crumb.to</code> blocked by browsers and email providers.</p>
+      <ul>
+        <li>Rate-limit link creation per account and per IP (<a href="../patterns/1-rate-limiting.html">lesson 14</a>); only signed-in creators can shorten.</li>
+        <li>Check destinations against Google Safe Browsing or a similar service at creation, and re-scan periodically, because a safe page can turn malicious later.</li>
+        <li>Make disabling a link instant and global: mark it disabled in the store and purge it from the CDN.</li>
+        <li>Offer a preview page (<code>crumb.to/x7Gk2Qa+</code>) that shows the destination before redirecting.</li>
+      </ul>
+    </section>
+
+    <section id="incident">
+      <h2>From the field</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">FIELD REPORT</span>
+          <h3>goo.gl: what "permanent" costs</h3>
+          <span class="incident-date">2009–2025</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Launched</dt><dd>2009</dd></div>
+          <div><dt>New links stopped</dt><dd>2019</dd></div>
+          <div><dt>Shutdown announced</dt><dd>2024</dd></div>
+          <div><dt>Links affected</dt><dd>Printed, embedded, everywhere</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>Google's URL shortener, goo.gl, was used for over a decade in documents, books, academic papers, printed material and other Google products. In 2018 Google announced it would wind the service down, and it stopped accepting new links in 2019, while existing links kept working.</p>
+          <p>In 2024, Google announced that goo.gl links would stop redirecting altogether in August 2025, citing that most links no longer received traffic. The reaction showed how many of those links lived in places that could never be edited: printed pages, PDFs, published papers. Google later scaled the plan back to keep links that were still actively used working.</p>
+          <p>A short link is a promise with no expiry date, made on behalf of everyone who will ever print or publish it. The engineering is easy; the commitment is the hard part.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> treat link permanence as a hard requirement. Own the domain outright and renew it far in advance, never reuse codes, keep the redirect path simple enough to keep running cheaply for decades, and keep an export of all mappings so the links could be served by something else if they ever had to be.</p>
+        <p class="incident-src">Source: Google for Developers Blog, "Google URL Shortener links will no longer be available", July 2024, and Google's subsequent update.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="3.5e12" data-unit="codes">
+        <h3>How many 7-character codes are there?</h3>
+        <p>Codes use base62 (digits, lowercase and uppercase letters). How many distinct 7-character codes exist? Shorthand like 3e12 works.</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">62^7 = 62 × 62 × 62 × 62 × 62 × 62 × 62
+     ≈ 3.52 × 10^12   (3.5 trillion)
+62^6 ≈ 5.68 × 10^10   (57 billion)</div>
+            <p>About 3.5 trillion. At Crumb's 73 million links a year, that's tens of thousands of years of counter-based codes. A quick way to estimate it in your head: 62 is close to 2<sup>6</sup>, so each character is roughly 6 bits, 7 characters is about 42 bits, and 2<sup>42</sup> is about 4.4 trillion. Close enough to know 7 is plenty and 6 might also do.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Custom aliases <small>vanity links</small></summary>
+        <div class="deep-body">
+          <p>Custom aliases share the namespace with generated codes, so check uniqueness on insert and keep a list of reserved words (<code>api</code>, <code>admin</code>, <code>login</code>, offensive terms). Either require custom aliases to have a different shape (contain a hyphen, or be longer than generated codes) so they can never clash with a future generated code, or check every generated code against existing aliases too.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Why not reuse codes? <small>permanence</small></summary>
+        <div class="deep-body">
+          <p>Reusing a deleted link's code means an old printed menu could send people to someone else's new link, possibly a malicious one. Keep a tombstone for every deleted code forever. At 500 bytes a link, keeping a billion tombstones costs a few hundred gigabytes, which is nothing next to the risk.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>A reversible shuffle <small>counter + bijection</small></summary>
+        <div class="deep-body">
+          <p>To hide a counter's order, map each ID through a bijection on the code space: for example, multiply by a large number that's coprime with 62<sup>7</sup>, modulo 62<sup>7</sup>, or run a small format-preserving cipher. Every ID maps to a unique code and back, so there are still no collisions, but consecutive IDs produce unrelated-looking codes. It isn't cryptographic security; it just stops casual enumeration.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Making redirects survive anything <small>static fallback</small></summary>
+        <div class="deep-body">
+          <p>Because mappings never change once created (except disabling), they can be exported to static files: for example, a nightly snapshot of all code → URL pairs, sharded by prefix, in object storage behind the CDN. If every dynamic component fails, an edge function can still serve redirects from that snapshot. Few systems need this; printed links on laminated menus are exactly the kind that do.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: allocate, encode, redirect</h2>
+<pre class="code" data-lang="python">ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+SPACE = 62 ** 7
+MULT = 2_176_477_521_739      # ~0.618 × 62^7, coprime with it: a reversible shuffle (never change it)
+
+def base62(n: int, length: int = 7) -> str:
+    out = []
+    for _ in range(length):
+        n, r = divmod(n, 62)
+        out.append(ALPHABET[r])
+    return "".join(reversed(out))
+
+class IdRange:
+    """Hands out IDs locally; asks the database for a new block every 10,000."""
+    def __init__(self, db, block=10_000):
+        self.db, self.block, self.next, self.end = db, block, 0, 0
+    def take(self) -> int:
+        if self.next >= self.end:
+            self.next = self.db.scalar("UPDATE id_blocks SET hi = hi + %s RETURNING hi - %s",
+                                       (self.block, self.block))
+            self.end = self.next + self.block
+        self.next += 1
+        return self.next - 1
+
+def create_link(user, url, ids: IdRange):
+    if not safe_browsing.is_safe(url):
+        raise UnsafeUrl(url)
+    code = base62((ids.take() * MULT) % SPACE)   # unique, and not sequential-looking
+    links.put(code, {"url": url, "owner": user.id, "created": now(), "disabled": False})
+    return f"https://crumb.to/{code}"
+
+def redirect(code):
+    link = cache.get(code) or links.get(code)
+    if link is None or link["disabled"]:
+        return Response(status=404)
+    kafka.send_async("clicks", key=code, value=click_event(code))   # never blocks the redirect
+    return Response(status=302, headers={"Location": link["url"],
+                                         "Cache-Control": "public, max-age=300"})</pre>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Reads outnumber writes 100 to 1, so the redirect path is the priority: CDN, cache, simple key-value lookup."</li><li>"Counter IDs from pre-allocated ranges, shuffled, then base62: no collisions, not guessable."</li><li>"302 with a short cache, so we keep analytics and can disable abusive links."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Hashing the URL and taking 7 characters, without handling collisions.</li><li>Synchronously writing analytics on every redirect.</li><li>Designing a sharded cluster for 180 GB of data.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">Why does Crumb use 302 rather than 301 for its redirects?</p>
+          <div class="q-options">
+            <button data-why="Both are fast; 301 is actually faster for repeat visitors.">302 is faster.</button>
+            <button data-why="Browsers may cache 301s indefinitely, so you can't change or disable the link for them and you lose their clicks. 302 with a short cache keeps control.">Browsers may cache a 301 forever, losing analytics and the ability to disable or change the link.</button>
+            <button data-why="Both work for SEO purposes; that's not the deciding factor here.">Search engines ignore 301s.</button>
+            <button data-why="Both carry a Location header.">301 can't include a Location header.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">What's the main problem with plain counter-based codes?</p>
+          <div class="q-options">
+            <button data-why="Counters never collide; that's their strength.">They collide frequently.</button>
+            <button data-why="Counters give the shortest possible codes.">They make codes longer.</button>
+            <button data-why="Ranges let servers allocate locally; a single counter isn't required.">They require one central server for every request.</button>
+            <button data-why="Consecutive codes are predictable, so anyone can enumerate other people's links. A reversible shuffle fixes it.">Consecutive codes are predictable, so links can be enumerated.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">Why do click analytics go through Kafka instead of being written directly during the redirect?</p>
+          <div class="q-options">
+            <button data-why="The redirect must stay fast and available; analytics can lag and must never slow or break a redirect.">So a slow or failing analytics system can never slow down or break a redirect.</button>
+            <button data-why="Kafka can lose nothing in theory, but the reason is decoupling, not storage efficiency.">Because Kafka uses less disk than a database.</button>
+            <button data-why="Analytics accuracy is about the same either way.">To make the counts exact.</button>
+            <button data-why="Kafka doesn't cache redirects.">Because Kafka caches redirects.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">After 365 million random 6-character codes (of about 57 billion possible), roughly how likely is the next random code to collide?</p>
+          <div class="q-options">
+            <button data-why="The space is far from empty; collisions are already noticeable.">Essentially zero.</button>
+            <button data-why="The space is less than 1% full.">About 50%.</button>
+            <button data-why="365M / 57B ≈ 0.64%. Fine with a check-and-retry, but not negligible.">About 0.6%.</button>
+            <button data-why="That would require the space to be nearly full.">About 99%.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">What does the goo.gl story teach about designing a shortener?</p>
+          <div class="q-options">
+            <button data-why="Code length had nothing to do with it.">Use longer codes.</button>
+            <button data-why="Printed and published links can never be updated, so the service is a long-term commitment; plan to keep redirects running cheaply and never reuse codes.">Links get printed and published where they can't be changed, so permanence is a core requirement.</button>
+            <button data-why="Traffic wasn't the problem; low traffic was part of the reason for shutting down.">Shorteners can't handle large traffic.</button>
+            <button data-why="Using 301 or 302 wouldn't have changed the outcome.">Always use 301 redirects.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>crumb.to</h2>
+        <ul>
+          <li>7-character codes from shuffled counter IDs, allocated in ranges of 10,000. Custom aliases must contain a hyphen.</li>
+          <li>Redirects: CDN with stale-while-revalidate, a stateless redirect service, Redis, and Postgres replicated to Frankfurt. p99 at the edge: 18 ms.</li>
+          <li>Clicks flow through Kafka into daily aggregates per link, with HyperLogLog for unique visitors.</li>
+          <li>Safe Browsing checks at creation and weekly re-scans; disabling a link purges it everywhere in seconds.</li>
+          <li>The domain is registered ten years ahead, and a nightly static snapshot of all links sits in object storage, just in case. The menus shipped on time.</li>
+        </ul>
+        <p class="next-hook">Creators are now asking for one more thing: to message each other, and to chat with the people who cook their recipes. Real-time, on every device, with delivery receipts, and working when the recipient's phone is off.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../patterns/2-observability.html"><span>Previous lesson</span><b>Observability and SLOs</b></a>
+        <a class="next" href="3-chat-system.html"><span>Next lesson</span><b>Designing a chat system</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge, seg } = window.Course;
+  const A = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let mode = 'random';
+  const enc = (n, len) => { let s = ''; let x = BigInt(n); for (let i = 0; i < len; i++) { s = A[Number(x % 62n)] + s; x /= 62n; } return s; };
+  const big = n => n >= 1e12 ? (n / 1e12).toFixed(1) + ' trillion' : n >= 1e9 ? (n / 1e9).toFixed(1) + ' billion' : n >= 1e6 ? (n / 1e6).toFixed(0) + ' million' : Math.round(n).toLocaleString();
+  function render() {
+    const L = +$('#cs-len').value, n = Math.pow(10, +$('#cs-n').value), N = Math.pow(62, L);
+    $('#cs-len-o').textContent = L; $('#cs-n-o').textContent = big(n);
+    $('#cs-space').textContent = big(N);
+    const used = Math.min(1, n / N);
+    $('#cs-used').textContent = used < 0.0001 ? '<0.01%' : (used * 100).toFixed(used < 0.01 ? 2 : 1) + '%';
+    const nxt = $('#cs-next'), coll = $('#cs-coll');
+    if (mode === 'random') {
+      const p = Math.min(1, n / N);
+      nxt.textContent = p < 0.0001 ? (p * 100).toExponential(1) + '%' : (p * 100).toFixed(p < 0.01 ? 3 : 2) + '%';
+      nxt.className = p < 0.001 ? 'good' : 'bad';
+      coll.textContent = big(Math.min(n, n * n / (2 * N)));
+      if (L === 7 && Math.abs(Math.log10(n) - 8.56) < 0.05 && p < 0.001) challenge($('#cs-ch1'), true);
+    } else { nxt.textContent = 'never'; nxt.className = 'good'; coll.textContent = '0'; }
+    const SPACE = BigInt(N), MULT = (() => { let m = BigInt(Math.floor(N * 0.6180339887)); if (m % 2n === 0n) m++; while (m % 31n === 0n) m += 2n; return m; })(), start = BigInt(Math.floor(Math.min(n, N - 6)));
+    const codes = [];
+    for (let i = 0n; i < 5n; i++) {
+      const id = start + i;
+      if (mode === 'random') { let s = ''; for (let k = 0; k < L; k++) s += A[Math.floor(Math.random() * 62)]; codes.push(s); }
+      else if (mode === 'counter') codes.push(enc(id % SPACE, L));
+      else codes.push(enc((id * MULT) % SPACE, L));
+    }
+    $('#cs-codes').innerHTML = codes.map(c => `<code>crumb.to/${c}</code>`).join('');
+    if (mode === 'shuffle') challenge($('#cs-ch2'), true);
+  }
+  $('#cs-num').addEventListener('input', e => { const v = e.target.value.replace(/\D/g, ''); $('#cs-enc').textContent = v ? enc(v, Math.max(1, Math.ceil(Math.log(Number(v) + 1) / Math.log(62)))) : ''; });
+  ['#cs-len', '#cs-n'].forEach(id => $(id).addEventListener('input', render));
+  seg($('#cs-mode'), v => { mode = v; render(); });
+  render();
+})();
+</script>
+</body>
+</html>

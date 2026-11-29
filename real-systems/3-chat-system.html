@@ -378,7 +378,7 @@ def handle_sync(device, cursors):                     # {conversation_id: last_s
           <p class="q-text">The sender's app resends a message after a lost ack. How does the server avoid storing it twice?</p>
           <div class="q-options">
             <button data-why="A client-generated ID with a uniqueness constraint lets the server return the original instead of inserting a duplicate.">A client message ID with a uniqueness constraint per conversation.</button>
-            <button data-why="Same text can legitimately be sent twice (\"ok\").">Reject messages with the same text.</button>
+            <button data-why="Same text can legitimately be sent twice (“ok”).">Reject messages with the same text.</button>
             <button data-why="Timing alone can't distinguish a resend from a new message.">Ignore messages arriving within one second.</button>
             <button data-why="The client must resend when it doesn't know; that's the whole point.">Tell clients never to resend.</button>
           </div>

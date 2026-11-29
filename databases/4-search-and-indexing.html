@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Search and Indexing | System Design Notes</title>
+<meta name="description" content="Why LIKE '%term%' fails, how inverted indexes work, text analysis (tokens, stemming, synonyms), BM25 ranking, typo tolerance, distributed search, and keeping a search index in sync. With a live search-engine simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .sx-query { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .sx-query input { flex: 1; min-width: 220px; font: 600 1.05rem var(--font); padding: 10px 14px; border-radius: var(--r); border: 1.5px solid var(--rule-strong); background: var(--surface); color: var(--ink); }
+  .sx-tokens { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; min-height: 28px; }
+  .sx-tokens span { font: 600 .8rem var(--mono); padding: 3px 8px; border-radius: 999px; background: var(--teal-soft); color: var(--teal); border: 1px solid var(--teal); }
+  .sx-tokens span.miss { background: var(--red-soft); color: var(--red); border-color: var(--red); }
+  .sx-tokens span.extra { background: var(--violet-soft); color: var(--violet); border-color: var(--violet); }
+  .sx-results { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  .sx-results li { margin: 0; display: grid; grid-template-columns: minmax(0,1fr) 70px; gap: 10px; padding: 9px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); font-size: .92rem; }
+  .sx-results li small { display: block; color: var(--muted); font-size: .8rem; }
+  .sx-results li b { font: 700 .82rem var(--mono); text-align: right; color: var(--teal); }
+  .sx-empty { color: var(--muted); font-style: italic; padding: 8px 0; }
+</style>
+</head>
+<body data-page="search-indexing">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Databases</a> / Lesson 18</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">18</div>
+  <div>
+    <p class="lesson-kicker">Databases, lesson 18 of 24</p>
+    <h1>Search and indexing</h1>
+    <p class="lesson-dek">Databases answer "find the row with this ID". Search answers "find the things this person probably means", from a few misspelt words, in milliseconds, ranked by usefulness. It needs a different data structure, and a different idea of what a match is.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Builds on <a href="../1-fundamentals/1-storage.html#indexes">indexes</a> and <a href="../messaging/1-queues-and-streams.html">queues</a></li>
+      <li>You'll leave able to explain inverted indexes, BM25, and how to keep search in sync</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">"chiken curry"</a></li>
+        <li><a href="#like">Why LIKE doesn't work</a></li>
+        <li><a href="#inverted">The inverted index</a></li>
+        <li><a href="#analysis">Text analysis</a></li>
+        <li><a href="#ranking">Ranking with BM25</a></li>
+        <li><a href="#sxsim">Simulator: a tiny search engine</a></li>
+        <li><a href="#distributed">Search at scale</a></li>
+        <li><a href="#sync">Keeping the index in sync</a></li>
+        <li><a href="#incident">Field report: Elasticsearch</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>"chiken curry"</h2>
+      <p class="lede">Crumb's search box runs one SQL query: <code>WHERE title ILIKE '%' || :q || '%'</code>. With 2 million recipes, it has quietly become the slowest and least useful feature in the app.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#product</span><span class="when">Tuesday, 14:10</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>14:10</time></div><div class="say"><p>I searched "chiken curry" and got nothing. we have 41,000 chicken curry recipes</p></div></div>
+          <div class="msg" data-who="user"><span class="av">U</span><div class="who">cook in Leeds <time>14:12</time></div><div class="say"><p>searching aubergine shows 3 results. searching eggplant shows 900. they are the same vegetable</p></div></div>
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>14:15</time></div><div class="say">WARN GET /search p99 3.9s. Seq Scan on recipes (rows: 2,048,113)</div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>14:17</time></div><div class="say"><p>Three problems, one cause. ILIKE with a leading wildcard can't use an index, so it reads every row. It matches characters, not meanings, so typos and synonyms fail. And it returns results in no particular order.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>14:17</time></div><div class="say"><p>so it's slow AND wrong</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>14:18</time></div><div class="say"><p>Consistently, though.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="like">
+      <h2>Why LIKE doesn't work</h2>
+      <p>A B-tree index (<a href="../1-fundamentals/1-storage.html#indexes">lesson 1</a>) is sorted by the start of the value, so it can find <code>'chicken%'</code> quickly. It can't help with <code>'%chicken%'</code>, because the word could be anywhere. The database reads all 2 million titles, every search.</p>
+      <p>Worse, even a fast exact substring match is the wrong idea of "match". A person searching "chickpeas" wants recipes that say "chickpea". "Aubergine" should find "eggplant". "chiken" should find "chicken". And among 41,000 matches, the best ones should come first. Search needs to understand words, not characters.</p>
+    </section>
+
+    <section id="inverted">
+      <h2>The inverted index</h2>
+      <p>The structure behind every search engine, from Lucene (inside Elasticsearch, OpenSearch and Solr) to Google's, is the <strong>inverted index</strong>: instead of "document → words", store "word → documents that contain it".</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 250" role="img" aria-labelledby="ii">
+          <title id="ii">Three recipes are broken into terms. The inverted index maps each term to the list of recipes containing it. A query for "chicken curry" intersects the two posting lists to get recipe 1.</title>
+          <defs><marker id="iia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <text x="20" y="26" class="t-b">Recipes</text>
+          <rect x="20" y="38" width="250" height="34" rx="6" class="n"/><text x="32" y="60" class="t-s">1: Spicy chicken curry</text>
+          <rect x="20" y="80" width="250" height="34" rx="6" class="n"/><text x="32" y="102" class="t-s">2: Chickpea curry with spinach</text>
+          <rect x="20" y="122" width="250" height="34" rx="6" class="n"/><text x="32" y="144" class="t-s">3: Lemon roast chicken</text>
+          <path d="M280 100 H 330" class="l" marker-end="url(#iia)"/><text x="305" y="92" class="t-s mid">analyse</text>
+          <text x="340" y="26" class="t-b">Inverted index</text>
+          <g>
+            <rect x="340" y="38" width="110" height="26" rx="5" class="n-teal"/><text x="352" y="56" class="t">chicken</text><text x="460" y="56" class="t-m">→ 1, 3</text>
+            <rect x="340" y="70" width="110" height="26" rx="5" class="n-teal"/><text x="352" y="88" class="t">curry</text><text x="460" y="88" class="t-m">→ 1, 2</text>
+            <rect x="340" y="102" width="110" height="26" rx="5" class="n"/><text x="352" y="120" class="t">chickpea</text><text x="460" y="120" class="t-m">→ 2</text>
+            <rect x="340" y="134" width="110" height="26" rx="5" class="n"/><text x="352" y="152" class="t">spicy</text><text x="460" y="152" class="t-m">→ 1</text>
+            <rect x="340" y="166" width="110" height="26" rx="5" class="n"/><text x="352" y="184" class="t">lemon</text><text x="460" y="184" class="t-m">→ 3</text>
+          </g>
+          <rect x="560" y="60" width="180" height="96" rx="10" class="n-amber"/>
+          <text x="650" y="84" class="t-b mid">"chicken curry"</text>
+          <text x="650" y="106" class="t-s mid">{1, 3} ∩ {1, 2}</text>
+          <text x="650" y="128" class="t-green mid">= recipe 1</text>
+          <text x="650" y="146" class="t-s mid">2 lookups, not 2M rows</text>
+          <text x="380" y="230" class="t-m mid">each list ("posting list") is sorted, compressed, and often stores positions and counts too</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> A query looks up each of its terms (one fast lookup each) and combines the posting lists: intersect them for AND, merge them for OR. The cost depends on how many documents match, not how many exist.</figcaption>
+      </figure>
+    </section>
+
+    <section id="analysis">
+      <h2>Text analysis: deciding what a "word" is</h2>
+      <p>Before anything goes into the index, an <strong>analyser</strong> turns text into terms. The <em>same</em> analyser runs on every search query, so both sides agree on what the terms look like. This pipeline is where most search quality comes from.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 160" role="img" aria-labelledby="an">
+          <title id="an">"Nani's Spicy Chickpeas" goes through tokenising, lowercasing, removing stop words, and stemming, ending as nani, spici, chickpea.</title>
+          <defs><marker id="ana" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="10" y="50" width="140" height="56" rx="8" class="n-amber"/><text x="80" y="74" class="t-s mid">"Nani's Spicy</text><text x="80" y="90" class="t-s mid">Chickpeas"</text>
+          <path d="M150 78 H 176" class="l" marker-end="url(#ana)"/>
+          <rect x="180" y="40" width="130" height="76" rx="8" class="n"/><text x="245" y="62" class="t-b mid">tokenise</text><text x="245" y="82" class="t-s mid">Nani · s · Spicy</text><text x="245" y="98" class="t-s mid">Chickpeas</text>
+          <path d="M310 78 H 336" class="l" marker-end="url(#ana)"/>
+          <rect x="340" y="40" width="120" height="76" rx="8" class="n"/><text x="400" y="62" class="t-b mid">lowercase</text><text x="400" y="82" class="t-s mid">nani · s · spicy</text><text x="400" y="98" class="t-s mid">chickpeas</text>
+          <path d="M460 78 H 486" class="l" marker-end="url(#ana)"/>
+          <rect x="490" y="40" width="120" height="76" rx="8" class="n"/><text x="550" y="62" class="t-b mid">stop words</text><text x="550" y="82" class="t-s mid">drop "s", "the",</text><text x="550" y="98" class="t-s mid">"and", "with"</text>
+          <path d="M610 78 H 636" class="l" marker-end="url(#ana)"/>
+          <rect x="640" y="40" width="110" height="76" rx="8" class="n-teal"/><text x="695" y="62" class="t-b mid">stem</text><text x="695" y="82" class="t mid">nani spici</text><text x="695" y="98" class="t mid">chickpea</text>
+          <text x="380" y="148" class="t-m mid">optional extras: synonyms (aubergine = eggplant), ASCII folding (crème → creme), language-specific rules</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> Stemming reduces words to a common root ("chickpeas", "chickpea" → "chickpea"; "spicy", "spiciness" → "spici"). The root doesn't have to be a real word; it only has to be the same for the query and the document.</figcaption>
+      </figure>
+      <p>Two more tools handle what analysis can't. <strong>Fuzzy matching</strong> finds terms within a small edit distance of the query term ("chiken" is one insertion away from "chicken"). <strong>Prefix and n-gram indexes</strong> power autocomplete, matching "chic" to "chicken" as you type.</p>
+    </section>
+
+    <section id="ranking">
+      <h2>Ranking with BM25</h2>
+      <p>Finding the 41,000 chicken curries is the easy part; putting the best ten on top is the product. Lucene's default scoring function is <strong>BM25</strong>, and its intuition fits in three sentences:</p>
+      <ul>
+        <li><strong>Rare terms matter more</strong> (inverse document frequency): "garam" in a query is far more telling than "chicken".</li>
+        <li><strong>More mentions help, with diminishing returns</strong> (term frequency saturation): a recipe that says "chicken" five times is more about chicken than one that says it once, but not five times more.</li>
+        <li><strong>Short fields win ties</strong> (length normalisation): "chicken" in a four-word title says more than "chicken" buried in a 2,000-word story.</li>
+      </ul>
+      <div class="math">score(D, Q) = Σ over query terms t:  IDF(t) × tf × (k1 + 1) / (tf + k1 × (1 − b + b × |D| / avgdl))
+
+k1 ≈ 1.2   (how quickly repeated terms stop helping)
+b  ≈ 0.75  (how much document length matters)</div>
+      <p>Real products add business signals on top: Crumb multiplies the text score by recipe popularity and rating, and boosts recipes the user's language and region prefer. Text relevance gets you candidates; product signals put the right one first. (Sound familiar? It's the retrieve-then-rank funnel from <a href="../real-systems/1-video-recommendation.html#funnel">lesson 9</a>.)</p>
+    </section>
+
+    <section id="sxsim">
+      <h2>Simulator: a tiny search engine</h2>
+      <div class="sim" id="sxsim-box">
+        <div class="sim-head">
+          <h3>20 recipes, an inverted index, and your analyser settings</h3>
+          <p>Type a query. The chips show the terms after analysis (red: not in the index; violet: added by synonyms or fuzzy matching). Results are ranked by BM25.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> with only lowercasing switched on, will "Chickpeas" find the recipe titled "Chickpea curry with spinach"?</p>
+        <div class="sim-stage">
+          <div class="sx-query"><label class="visually-hidden" for="sx-q">Search query</label><input id="sx-q" value="Chickpeas" autocomplete="off"></div>
+          <div class="sx-tokens" id="sx-tokens"></div>
+          <ol class="sx-results" id="sx-results"></ol>
+        </div>
+        <div class="sim-controls">
+          <label class="check"><input type="checkbox" id="sx-lower" checked> Lowercase</label>
+          <label class="check"><input type="checkbox" id="sx-stem"> Stemming</label>
+          <label class="check"><input type="checkbox" id="sx-syn"> Synonyms</label>
+          <label class="check"><input type="checkbox" id="sx-fuzzy"> Fuzzy (1 typo)</label>
+          <button class="btn btn-small" type="button" data-q="Chickpeas">Chickpeas</button>
+          <button class="btn btn-small" type="button" data-q="aubergine">aubergine</button>
+          <button class="btn btn-small" type="button" data-q="chiken curry">chiken curry</button>
+        </div>
+        <div class="challenge" id="sx-ch1"><span class="challenge-mark"></span><div><b>Challenge 1:</b> make "Chickpeas" find the chickpea curry.</div></div>
+        <div class="challenge" id="sx-ch2"><span class="challenge-mark"></span><div><b>Challenge 2:</b> make "aubergine" find recipes that only say "eggplant".</div></div>
+        <div class="challenge" id="sx-ch3"><span class="challenge-mark"></span><div><b>Challenge 3:</b> make "chiken curry" rank both chicken curries above the chickpea curry.</div></div>
+      </div>
+      <p>Notice what fuzzy matching costs: it adds terms, so it can also add noise ("chiken" could match "chicken" but a looser setting might match "chickpea"). Real engines use edit distance of 1 or 2 depending on word length, and rank exact matches above fuzzy ones.</p>
+    </section>
+
+    <section id="distributed">
+      <h2>Search at scale</h2>
+      <p>A search cluster splits the index into <strong>shards</strong>, each a complete small index over a subset of documents, with replicas for availability and read throughput. A query goes to one copy of every shard; each returns its local top 10 with scores; a coordinator merges them into the global top 10.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 200" role="img" aria-labelledby="sd">
+          <title id="sd">A coordinator sends the query to four shards in parallel; each returns its top ten; the coordinator merges them into the overall top ten.</title>
+          <defs><marker id="sda" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="76" width="120" height="50" rx="10" class="n-amber"/><text x="80" y="105" class="t-b mid">query</text>
+          <path d="M140 101 H 186" class="l" marker-end="url(#sda)"/>
+          <rect x="190" y="70" width="140" height="62" rx="10" class="n-violet"/><text x="260" y="96" class="t-b mid">coordinator</text><text x="260" y="114" class="t-s mid">scatter, gather</text>
+          <g>
+            <rect x="420" y="14" width="140" height="38" rx="8" class="n-teal"/><text x="490" y="38" class="t mid">shard 1: top 10</text>
+            <rect x="420" y="60" width="140" height="38" rx="8" class="n-teal"/><text x="490" y="84" class="t mid">shard 2: top 10</text>
+            <rect x="420" y="106" width="140" height="38" rx="8" class="n-teal"/><text x="490" y="130" class="t mid">shard 3: top 10</text>
+            <rect x="420" y="152" width="140" height="38" rx="8" class="n-teal"/><text x="490" y="176" class="t mid">shard 4: top 10</text>
+          </g>
+          <path d="M330 92 L 416 34 M330 98 L 416 80 M330 106 L 416 124 M330 112 L 416 170" class="l"/>
+          <rect x="600" y="76" width="140" height="50" rx="10" class="n-green"/><text x="670" y="98" class="t-b mid">merge 40</text><text x="670" y="114" class="t-s mid">→ global top 10</text>
+          <path d="M560 101 H 596" class="l" marker-end="url(#sda)"/>
+        </svg>
+        <figcaption><b>Figure 3.</b> Every search is a fan-out to all shards, so the slowest shard sets the latency (<a href="../1-fundamentals/5-latency-throughput.html#fanout">lesson 5</a>). Too many small shards make every query pay more fan-out; too few big ones make shards slow to move and recover. A common guideline is shards of tens of gigabytes.</figcaption>
+      </figure>
+      <p>Search engines are <strong>near real time</strong>: new documents are written to an in-memory buffer and become searchable when the index is refreshed, by default about once a second in Elasticsearch. That's fine for recipes, and it's another reason the search index is never the source of truth.</p>
+    </section>
+
+    <section id="sync">
+      <h2>Keeping the index in sync</h2>
+      <p>The database stays the source of truth; the search index is a derived copy, optimised for one kind of read. Keeping it current is the same problem as cache invalidation (<a href="2-caching.html#invalidation">lesson 10</a>), and the same answer works: stream changes, don't dual-write.</p>
+      <ul>
+        <li><strong>Change data capture:</strong> read the database's change log (Debezium on Postgres's WAL), publish to Kafka, and have an indexer consumer apply each change to the search index. Every committed change arrives, in order per recipe, even ones made by admin scripts (<a href="../messaging/1-queues-and-streams.html#outbox">lesson 12</a>).</li>
+        <li><strong>Full reindexing with an alias:</strong> when the analyser or mapping changes, build a brand-new index in the background, then switch an <em>alias</em> (the name the app queries) to it atomically. No downtime, and an instant rollback by switching the alias back.</li>
+        <li><strong>Repair:</strong> a nightly job compares counts or checksums between database and index and re-sends anything that drifted.</li>
+      </ul>
+    </section>
+
+    <section id="incident">
+      <h2>From the field</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">FIELD REPORT</span>
+          <h3>Elasticsearch and the setting that caused split brain</h3>
+          <span class="incident-date">until 2019</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Setting</dt><dd>minimum_master_nodes</dd></div>
+          <div><dt>Risk if wrong</dt><dd>Two masters, lost writes</dd></div>
+          <div><dt>Fixed in</dt><dd>Elasticsearch 7.0</dd></div>
+          <div><dt>New approach</dt><dd>Automatic voting config</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>An Elasticsearch cluster elects one master node to manage the cluster: which shards live where, which copies are up to date. Before version 7.0, operators had to set <code>discovery.zen.minimum_master_nodes</code> to a majority of the master-eligible nodes by hand, and remember to change it whenever they added or removed nodes.</p>
+          <p>Get it wrong (a very common mistake) and a network partition could leave two sides of the cluster each electing its own master. Both accepted writes, and when the partition healed, one side's changes were discarded. This "split brain" was one of the best-known ways to lose data in Elasticsearch, and a recurring theme in independent analyses of its behaviour under partitions.</p>
+          <p>Elasticsearch 7.0 (2019) replaced the old discovery layer with a new cluster coordination subsystem that tracks the voting configuration automatically, removing the setting entirely. The majority rule became something the system enforced, not something a human had to remember.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> a search cluster is a distributed system with all the usual problems, not just a fast index. And any system that elects a leader must use a strict majority, enforced by the software. How that works is the next lesson.</p>
+        <p class="incident-src">Source: Elastic blog, "A new era for cluster coordination in Elasticsearch", 2019.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="1.2" data-unit="GB of postings">
+        <h3>How big is the inverted index?</h3>
+        <p>Crumb indexes 2 million recipes. After analysis, each recipe (title, ingredients and steps) has about 150 distinct terms. Each posting (one recipe ID in one term's list) takes about 4 bytes after compression. Roughly how large are the posting lists?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">postings:  2,000,000 recipes × 150 terms = 300,000,000
+size:      300,000,000 × 4 bytes        = 1.2 GB</div>
+            <p>About 1.2 GB, which fits in memory on one machine. Real indexes are a few times bigger once you add positions (for phrase queries), stored fields, and doc values for sorting and aggregations, but Crumb's search still fits on a small cluster. Shard it for availability and throughput, not because the data is huge.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Hybrid search: keywords plus vectors <small>semantic search</small></summary>
+        <div class="deep-body">
+          <p>Keyword search is precise and explainable but misses meaning ("cosy winter dinner"). Vector search (embeddings and ANN from <a href="../real-systems/1-video-recommendation.html#embeddings">lesson 9</a>) captures meaning but can miss exact terms like an ingredient name. Most modern systems run both and combine the result lists, often with reciprocal rank fusion, which merges rankings without having to compare their incompatible scores.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Why the index is built from immutable segments <small>Lucene internals</small></summary>
+        <div class="deep-body">
+          <p>Lucene writes the index as immutable segments, like the LSM trees in <a href="../1-fundamentals/1-storage.html#deep">lesson 1</a>. New documents go into new small segments; deletes are marked, not removed; background merging combines small segments into bigger ones. Immutability makes segments cache-friendly and safe to read without locks. The cost: an update is really a delete plus an insert, and heavy update rates create merge work.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Search in Postgres <small>maybe you don't need a cluster</small></summary>
+        <div class="deep-body">
+          <p>PostgreSQL has real full-text search (<code>tsvector</code>, <code>tsquery</code>, GIN indexes, stemming dictionaries) and trigram indexes (<code>pg_trgm</code>) for fuzzy and substring matching. For thousands to a few million documents with modest ranking needs, it's often enough, with no extra system to keep in sync. Move to a dedicated engine when you need advanced relevance tuning, faceting at scale, or search traffic that shouldn't compete with your primary database.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Measuring relevance <small>is search good?</small></summary>
+        <div class="deep-body">
+          <p>Track what users do: click-through on the first results, "zero results" rate, queries refined immediately (a sign the first try failed), and whether searches end in a cooked recipe. Keep a set of important queries with known good answers and check ranking changes against it before shipping, the same offline-then-A/B discipline as recommendations.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: an analyser and a ranked query</h2>
+<pre class="code" data-lang="js" data-file="recipes index (Elasticsearch)">PUT /recipes_v3
+{
+  "settings": {
+    "analysis": {
+      "filter": {
+        "food_synonyms": { "type": "synonym_graph",
+                           "synonyms": ["aubergine, eggplant", "courgette, zucchini", "coriander, cilantro"] },
+        "english_stem":  { "type": "stemmer", "language": "english" }
+      },
+      "analyzer": {
+        "recipe_text": { "tokenizer": "standard",
+                         "filter": ["lowercase", "asciifolding", "food_synonyms", "english_stem"] }
+      }
+    }
+  },
+  "mappings": { "properties": {
+    "title":       { "type": "text", "analyzer": "recipe_text" },
+    "ingredients": { "type": "text", "analyzer": "recipe_text" },
+    "popularity":  { "type": "rank_feature" }
+  } }
+}
+
+GET /recipes/_search            // "recipes" is an alias pointing at recipes_v3
+{
+  "query": { "bool": {
+    "must":   { "multi_match": { "query": "chiken curry", "fields": ["title^3", "ingredients"],
+                                 "fuzziness": "AUTO" } },
+    "should": { "rank_feature": { "field": "popularity" } }
+  } }
+}</pre>
+      <p>The title is weighted three times the ingredients, <code>fuzziness: AUTO</code> allows one or two typos depending on word length, and popularity nudges the ranking without overriding relevance. Queries always use the alias, so the next mapping change is a background reindex plus an alias switch.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"An inverted index in Elasticsearch, fed by CDC from Postgres through Kafka; the database stays the source of truth."</li><li>"BM25 for text relevance, then boost by popularity and freshness."</li><li>"Reindex into a new index and flip an alias, so mapping changes need no downtime."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li><code>LIKE '%term%'</code> on a large table.</li><li>Writing to the database and the search index separately from application code.</li><li>Treating the search index as the primary store.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">Why can't a normal B-tree index speed up <code>title LIKE '%chicken%'</code>?</p>
+          <div class="q-options">
+            <button data-why="B-trees handle text fine; the issue is the leading wildcard.">B-trees can't store text.</button>
+            <button data-why="The index is sorted by the beginning of the value, so a match that can start anywhere gives it nothing to seek to.">The index is sorted by how values start, and the term could appear anywhere.</button>
+            <button data-why="Case sensitivity is a separate issue.">Because LIKE is case-sensitive.</button>
+            <button data-why="Index size isn't the problem.">The index would be too large.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">Why must the same analyser run on both documents and queries?</p>
+          <div class="q-options">
+            <button data-why="Speed isn't the reason.">It makes indexing faster.</button>
+            <button data-why="Storage isn't the reason.">It saves disk space.</button>
+            <button data-why="Ranking uses the terms, but the core reason is matching.">BM25 requires it mathematically.</button>
+            <button data-why="Terms only match if both sides were transformed identically: “Chickpeas” in a query must become the same term as “chickpea” in a document.">So query terms and indexed terms come out in the same form and can match.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">In BM25, why does a query containing "garam" and "chicken" score a recipe mostly on "garam"?</p>
+          <div class="q-options">
+            <button data-why="Inverse document frequency: rare terms carry more information, so they weigh more.">"garam" is rarer across recipes, so it carries more weight.</button>
+            <button data-why="Order doesn't matter in BM25.">It comes first in the query.</button>
+            <button data-why="The length of the word itself isn't a factor.">It's the longer word.</button>
+            <button data-why="Both terms count; rarity decides how much.">Common words are ignored completely.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">How should a mapping change (new analyser) be rolled out without downtime?</p>
+          <div class="q-options">
+            <button data-why="Most analyser changes can't be applied to an existing index's data.">Edit the existing index's settings in place.</button>
+            <button data-why="Deleting first means search is down until the rebuild finishes.">Delete the index and rebuild it.</button>
+            <button data-why="Build a new index in the background, then switch the alias atomically; switch back to roll back.">Build a new index alongside, then switch the alias the app queries.</button>
+            <button data-why="Dual-writing from the app is the fragile path; the alias swap is the standard approach.">Have the app write to both indexes forever.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">What did Elasticsearch 7.0 change about master election?</p>
+          <div class="q-options">
+            <button data-why="Elasticsearch still elects a master.">It removed the master node entirely.</button>
+            <button data-why="The new coordination layer manages the voting configuration itself, so operators can no longer misconfigure the majority.">It manages the voting majority automatically instead of relying on a hand-set minimum_master_nodes.</button>
+            <button data-why="Elections still use a majority, by design.">It lets any single node become master.</button>
+            <button data-why="Search queries weren't the issue.">It made search queries faster.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Search that knows what you mean</h2>
+        <ul>
+          <li>An OpenSearch cluster (3 nodes, 6 shards, 1 replica each) behind an alias, fed by Debezium CDC from Postgres via Kafka.</li>
+          <li>An analyser with stemming, ASCII folding and a food synonym list maintained by the content team.</li>
+          <li>Fuzzy matching for words of 4+ letters, BM25 plus popularity and rating boosts, and autocomplete on titles.</li>
+          <li>Search p99: from 3.9 s to 45 ms. "chiken curry" returns 41,000 chicken curries, the best-rated first.</li>
+        </ul>
+        <p class="next-hook">While configuring the cluster, Moazzam keeps meeting the same words: quorum, leader, term, election. They were in the Raft deep dive in lesson 7, the GitHub failover in lesson 7, and now in Elasticsearch. Time to understand properly how machines agree.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../real-systems/3-chat-system.html"><span>Previous lesson</span><b>Designing a chat system</b></a>
+        <a class="next" href="5-consensus.html"><span>Next lesson</span><b>Consensus and leader election</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, $$, challenge } = window.Course;
+  const DOCS = [
+    'Spicy chicken curry', 'Chickpea curry with spinach', 'Lemon roast chicken', 'Chicken tikka masala', 'Butter chicken curry',
+    'Smoky eggplant dip', 'Eggplant parmesan', 'Grilled eggplant salad', 'Nani\'s daal tadka', 'Garam masala roasted carrots',
+    'Courgette fritters', 'Zucchini bread', 'Chicken noodle soup', 'Thai green curry with tofu', 'Crispy chickpeas',
+    'Coriander chutney', 'Lamb rogan josh', 'Chicken and leek pie', 'Aloo gobi', 'Mushroom stroganoff'
+  ];
+  const STOP = new Set(['with', 'and', 'the', 'a', 'of', 's']);
+  const SYN = { aubergine: ['eggplant'], eggplant: ['aubergine'], courgette: ['zucchini'], zucchini: ['courgette'], coriander: ['cilantro'], cilantro: ['coriander'] };
+  const stem = w => w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1').replace(/ing$/, '');
+  function analyse(text, o) {
+    let toks = text.split(/[^A-Za-z]+/).filter(Boolean);
+    if (o.lower) toks = toks.map(t => t.toLowerCase());
+    toks = toks.filter(t => !STOP.has(t.toLowerCase()));
+    if (o.stem) toks = toks.map(stem);
+    return toks;
+  }
+  const lev1 = (a, b) => { if (a === b) return true; if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, edits = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++edits > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } return edits + (a.length - i) + (b.length - j) <= 1; };
+
+  function run() {
+    const o = { lower: $('#sx-lower').checked, stem: $('#sx-stem').checked, syn: $('#sx-syn').checked, fuzzy: $('#sx-fuzzy').checked };
+    const docs = DOCS.map((d, i) => ({ id: i, title: d, terms: analyse(d, o) }));
+    const index = new Map();
+    docs.forEach(d => d.terms.forEach(t => { if (!index.has(t)) index.set(t, new Map()); const m = index.get(t); m.set(d.id, (m.get(d.id) || 0) + 1); }));
+    const avgdl = docs.reduce((s, d) => s + d.terms.length, 0) / docs.length;
+    const qTerms = analyse($('#sx-q').value, o);
+    const chips = [];
+    const groups = qTerms.map(t => {
+      const alts = [{ t, extra: false }];
+      if (o.syn && SYN[t.toLowerCase()]) SYN[t.toLowerCase()].forEach(s => alts.push({ t: o.stem ? stem(s) : s, extra: true }));
+      if (o.fuzzy && !index.has(t) && t.length >= 4) for (const k of index.keys()) if (lev1(t, k)) alts.push({ t: k, extra: true, fuzzy: true });
+      alts.forEach(a => chips.push(`<span class="${a.extra ? 'extra' : index.has(a.t) ? '' : 'miss'}">${a.t}${a.fuzzy ? ' ~' : ''}</span>`));
+      return alts;
+    });
+    $('#sx-tokens').innerHTML = chips.join('') || '<span class="miss">(no terms)</span>';
+    const N = docs.length, k1 = 1.2, b = 0.75, scores = new Map();
+    groups.forEach(alts => {
+      const seenDocs = new Map();
+      alts.forEach(a => {
+        const post = index.get(a.t); if (!post) return;
+        const idf = Math.log(1 + (N - post.size + 0.5) / (post.size + 0.5));
+        post.forEach((tf, id) => {
+          const dl = docs[id].terms.length;
+          const s = idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * dl / avgdl)) * (a.fuzzy ? 0.7 : 1);
+          seenDocs.set(id, Math.max(seenDocs.get(id) || 0, s));
+        });
+      });
+      seenDocs.forEach((s, id) => scores.set(id, (scores.get(id) || 0) + s));
+    });
+    const ranked = [...scores.entries()].sort((x, y) => y[1] - x[1]).slice(0, 6);
+    $('#sx-results').innerHTML = ranked.length ? ranked.map(([id, s]) => `<li><span>${DOCS[id]}<small>terms: ${docs[id].terms.join(' ')}</small></span><b>${s.toFixed(2)}</b></li>`).join('') : '<li class="sx-empty">No results. Every term must exist in the index exactly as analysed.</li>';
+    const q = $('#sx-q').value.trim().toLowerCase();
+    const titles = ranked.map(([id]) => DOCS[id]);
+    if (q === 'chickpeas' && titles.includes('Chickpea curry with spinach')) challenge($('#sx-ch1'), true);
+    if (q === 'aubergine' && titles.some(t => /eggplant/i.test(t))) challenge($('#sx-ch2'), true);
+    if (q === 'chiken curry' && titles.length > 1 && titles.slice(0, 2).every(t => /chicken/i.test(t))) challenge($('#sx-ch3'), true);
+  }
+  $('#sx-q').addEventListener('input', run);
+  ['#sx-lower', '#sx-stem', '#sx-syn', '#sx-fuzzy'].forEach(id => $(id).addEventListener('change', run));
+  $$('[data-q]').forEach(bn => bn.addEventListener('click', () => { $('#sx-q').value = bn.dataset.q; run(); }));
+  run();
+})();
+</script>
+</body>
+</html>

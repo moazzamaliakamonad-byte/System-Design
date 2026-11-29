@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Consensus and Leader Election | System Design Notes</title>
+<meta name="description" content="How machines agree despite crashes and partitions: majorities, Raft's terms, elections and log replication, leases and fencing tokens, and where consensus belongs in a system. With a five-node Raft simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  #raft-svg .node { stroke-width: 2.5; }
+  #raft-svg .follower { fill: var(--surface); stroke: var(--ink); }
+  #raft-svg .candidate { fill: var(--amber-soft); stroke: var(--amber); }
+  #raft-svg .leader { fill: var(--teal-soft); stroke: var(--teal); }
+  #raft-svg .dead { fill: var(--sunk); stroke: var(--rule-strong); stroke-dasharray: 4 4; }
+  #raft-svg .entry { stroke: var(--ink); stroke-width: 1; }
+  #raft-svg .committed { fill: var(--green); } #raft-svg .pending { fill: var(--surface); }
+  #raft-svg .link { stroke: var(--rule-strong); stroke-width: 1.2; }
+  #raft-svg .cut { stroke: var(--red); stroke-dasharray: 3 4; opacity: .6; }
+  #raft-svg .zone { fill: var(--red-soft); opacity: .5; }
+</style>
+</head>
+<body data-page="consensus">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Databases</a> / Lesson 19</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">19</div>
+  <div>
+    <p class="lesson-kicker">Databases, lesson 19 of 24</p>
+    <h1>Consensus and leader election</h1>
+    <p class="lesson-dek">Getting several machines to agree on one fact, such as who the leader is or what the next write was, sounds trivial until one of them crashes mid-conversation, or two of them stop hearing each other. Consensus algorithms make agreement survive both.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Builds on <a href="../1-fundamentals/6-fault-tolerance.html">fault tolerance</a> and <a href="../1-fundamentals/7-cap-theorem.html">CAP</a></li>
+      <li>You'll leave able to explain Raft, and to elect a leader safely in your own system</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">Paid twice</a></li>
+        <li><a href="#problem">Why agreement is hard</a></li>
+        <li><a href="#majority">The power of a majority</a></li>
+        <li><a href="#raft">Raft in four ideas</a></li>
+        <li><a href="#raftsim">Simulator: five nodes</a></li>
+        <li><a href="#apps">Leader election for your own code</a></li>
+        <li><a href="#where">Where consensus belongs</a></li>
+        <li><a href="#incident">Incident: Cloudflare, 2020</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>Paid twice</h2>
+      <p class="lede">Every night at 02:00, Crumb pays creators for the cook-along tickets they sold. Two scheduler instances run for redundancy, and a Redis lock with a 30-second expiry decides which one does the work.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#incidents</span><span class="when">Wednesday, 09:12</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>09:12</time></div><div class="say"><p>three creators emailed to say thank you for paying them twice. one of them said it was "very generous"</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>09:20</time></div><div class="say"><p>scheduler-a took the lock at 02:00:00, then froze in a 41-second garbage-collection pause. The lock expired at 02:00:30. scheduler-b took it and ran payouts. At 02:00:41 scheduler-a woke up, still believing it held the lock, and carried on paying.</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>09:22</time></div><div class="say"><p>So for 11 seconds we had two leaders, and each one was certain.</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>09:23</time></div><div class="say"><p>A lock with a timeout tells you who held it at some point. It can't stop someone who's paused from acting on old information. We need real consensus, and fencing.</p></div></div>
+        </div>
+      </div>
+      <p>Clawing back the double payments took a week of awkward emails. The bug wasn't in the payout code, the lock or Redis. It was in the assumption that a machine knows whether it's still the leader. It can't, not on its own.</p>
+    </section>
+
+    <section id="problem">
+      <h2>Why agreement is hard</h2>
+      <p>In a distributed system, a node only knows what messages it has received. A silent peer might have crashed, be paused, or be cut off by the network (<a href="../1-fundamentals/7-cap-theorem.html#deep">lesson 7</a>), and there's no way to tell which from the inside. In 1985, Fischer, Lynch and Paterson proved that in a fully asynchronous network, no algorithm can <em>guarantee</em> agreement in bounded time if even one node may crash (the FLP result).</p>
+      <p>Practical algorithms escape it by relying on timeouts: they never risk a wrong decision, but may stall while the network misbehaves, and make progress once it settles. That's the contract of Paxos (Leslie Lamport, 1989/1998), Zab (ZooKeeper) and Raft (Diego Ongaro and John Ousterhout, 2014): <strong>always safe, live when the network cooperates</strong>.</p>
+    </section>
+
+    <section id="majority">
+      <h2>The power of a majority</h2>
+      <p>Every one of these algorithms rests on one fact: <strong>any two majorities of the same group share at least one member</strong>. If a decision needs a majority, two conflicting decisions would need two majorities, and the shared member would refuse to vote for both.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 170" role="img" aria-labelledby="mj">
+          <title id="mj">Five nodes. One majority is nodes 1, 2 and 3; another is nodes 3, 4 and 5. Node 3 is in both, so the two can't make conflicting decisions.</title>
+          <rect x="80" y="40" width="380" height="70" rx="35" class="n-teal" opacity=".35"/>
+          <rect x="300" y="60" width="380" height="70" rx="35" class="n-amber" opacity=".35"/>
+          <circle cx="140" cy="78" r="24" class="n"/><text x="140" y="83" class="t-b mid">1</text>
+          <circle cx="250" cy="78" r="24" class="n"/><text x="250" y="83" class="t-b mid">2</text>
+          <circle cx="380" cy="88" r="24" class="n-green"/><text x="380" y="93" class="t-b mid">3</text>
+          <circle cx="510" cy="96" r="24" class="n"/><text x="510" y="101" class="t-b mid">4</text>
+          <circle cx="620" cy="96" r="24" class="n"/><text x="620" y="101" class="t-b mid">5</text>
+          <text x="140" y="30" class="t-teal">majority A</text><text x="620" y="152" class="t-amber end">majority B</text>
+          <text x="380" y="140" class="t-green mid">overlap: can't vote both ways</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> With 2f + 1 nodes, a majority survives f failures: 3 nodes tolerate 1, 5 tolerate 2, 7 tolerate 3. An even number adds cost without adding tolerance: 4 nodes still only tolerate 1, and a 2–2 split leaves no majority anywhere.</figcaption>
+      </figure>
+    </section>
+
+    <section id="raft">
+      <h2>Raft in four ideas</h2>
+      <p>Raft was designed to be understandable, and it is. It keeps a <strong>replicated log</strong>: an ordered list of commands that every node applies in the same order, so every node ends up in the same state.</p>
+      <dl class="defs">
+        <dt>1. One leader at a time</dt><dd>Nodes are followers, candidates or the leader. Only the leader accepts writes; followers redirect clients to it. The leader sends heartbeats so followers know it's alive.</dd>
+        <dt>2. Terms</dt><dd>Time is divided into numbered terms, each starting with an election. A term number is a logical clock: any message from an older term is ignored, and any node that sees a newer term steps down to follower. This is how a paused old leader is stopped as soon as it talks to anyone.</dd>
+        <dt>3. Elections</dt><dd>A follower that hears no heartbeat within a randomised timeout (say 150–300 ms) becomes a candidate, increments the term, votes for itself and asks the others. Each node votes once per term, and only for a candidate whose log is at least as up to date as its own. A majority of votes wins. Randomised timeouts make split votes rare.</dd>
+        <dt>4. Commit on a majority</dt><dd>The leader appends a write to its log and sends it to followers. Once a majority has stored it, the entry is <em>committed</em>: it will never be lost or changed, and the leader can apply it and answer the client.</dd>
+      </dl>
+      <p>Put together: a minority can never elect a leader or commit anything, and because a new leader must have an up-to-date log to win, committed entries always survive a change of leader.</p>
+    </section>
+
+    <section id="raftsim">
+      <h2>Simulator: five nodes</h2>
+      <div class="sim" id="raftsim-box">
+        <div class="sim-head">
+          <h3>A Raft cluster you can break</h3>
+          <p>Circles are nodes: teal is the leader, amber a candidate, dashed a crashed node. Squares are log entries; green means committed. The simulation runs on its own; use the buttons to cause trouble.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> if you partition the cluster so the leader is on the side with only 2 nodes, what happens to a write sent to that leader?</p>
+        <div class="sim-stage"><svg id="raft-svg" viewBox="0 0 720 330" role="img" aria-label="Five Raft nodes with their roles, terms and logs."></svg></div>
+        <div class="sim-controls">
+          <button class="btn btn-primary" type="button" id="rf-write">Client write</button>
+          <button class="btn btn-danger" type="button" id="rf-kill">Crash the leader</button>
+          <button class="btn" type="button" id="rf-killf">Crash a follower</button>
+          <button class="btn" type="button" id="rf-part">Partition: leader + 1 | other 3</button>
+          <button class="btn" type="button" id="rf-heal">Heal everything</button>
+        </div>
+        <div class="sim-readout">
+          <div><span>Leader</span><b id="rf-leader">–</b></div>
+          <div><span>Term</span><b id="rf-term">–</b></div>
+          <div><span>Committed entries</span><b id="rf-commit">–</b></div>
+          <div><span>Nodes up</span><b id="rf-up">–</b></div>
+        </div>
+        <div class="challenge" id="rf-ch1"><span class="challenge-mark"></span><div><b>Challenge 1:</b> crash the leader and watch a new one get elected in a higher term.</div></div>
+        <div class="challenge" id="rf-ch2"><span class="challenge-mark"></span><div><b>Challenge 2:</b> partition the cluster, send a write to the old leader, and see it stay uncommitted while the majority side elects a new leader and commits.</div></div>
+        <div class="challenge" id="rf-ch3"><span class="challenge-mark"></span><div><b>Challenge 3:</b> commit a write with two nodes crashed.</div></div>
+        <ul class="sim-log" id="rf-log" aria-live="polite"></ul>
+      </div>
+      <p>The detail to notice in challenge 2: when you heal the partition, the old leader hears the newer term, steps down, and its uncommitted entry is replaced by the majority's log. That client never got a success response, so nothing promised was lost. This is exactly the behaviour Crumb's payout scheduler lacked.</p>
+    </section>
+
+    <section id="apps">
+      <h2>Leader election for your own code</h2>
+      <p>You'll rarely implement Raft yourself. You'll <em>use</em> a system built on it (etcd, ZooKeeper, Consul) to elect a leader among your own services. The pattern:</p>
+      <ol>
+        <li>Each instance tries to create a key (say <code>/crumb/payout-leader</code>) attached to a <strong>lease</strong>: a time-limited grant that the instance must keep renewing.</li>
+        <li>Whoever creates it is the leader. Others watch the key and try again when it disappears.</li>
+        <li>If the leader stops renewing (crash, pause, partition), the lease expires and the key is deleted, so someone else can take over.</li>
+        <li>Every action the leader takes carries a <strong>fencing token</strong>: a number that increases with each new leader, such as the etcd revision at which it won. The database (or payment API) rejects any request carrying a token lower than one it has already seen.</li>
+      </ol>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 200" role="img" aria-labelledby="fn">
+          <title id="fn">Scheduler A wins with token 33, pauses; its lease expires; scheduler B wins with token 34 and writes. When A wakes and writes with token 33, the payouts table rejects it because it has seen 34.</title>
+          <defs><marker id="fna" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker>
+          <marker id="fnr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head-red"/></marker></defs>
+          <text x="80" y="24" class="t-b mid">scheduler-a</text><text x="380" y="24" class="t-b mid">payouts store</text><text x="680" y="24" class="t-b mid">scheduler-b</text>
+          <path d="M80 34 V 190 M380 34 V 190 M680 34 V 190" class="l-faint dash"/>
+          <text x="80" y="54" class="t-teal mid">leader, token 33</text>
+          <rect x="40" y="64" width="80" height="44" rx="6" class="n-amber"/><text x="80" y="90" class="t-s mid">GC pause</text>
+          <text x="680" y="92" class="t-teal mid">lease expired → leader, token 34</text>
+          <path d="M680 116 H 384" class="l" marker-end="url(#fna)"/><text x="530" y="110" class="t-s mid">pay creators (token 34) ✓</text>
+          <path d="M80 160 H 376" class="l-red" marker-end="url(#fnr)"/><text x="230" y="154" class="t-red mid">pay creators (token 33)</text>
+          <text x="380" y="182" class="t-red mid">rejected: already saw 34</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> The lease decides who <em>should</em> be leader; the fencing token makes sure a stale leader can't act on it. You need both, because no amount of timeout tuning can stop a paused process from waking up and acting (see fencing in <a href="../1-fundamentals/6-fault-tolerance.html#deep">lesson 6</a>).</figcaption>
+      </figure>
+    </section>
+
+    <section id="where">
+      <h2>Where consensus belongs</h2>
+      <p>Every committed write in Raft costs a round trip to a majority, plus a disk sync on each. That's a few milliseconds in one region, and tens to hundreds of milliseconds across regions. So consensus is used for small, critical things, while bulk data flows elsewhere.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Use</th><th>Examples</th></tr></thead>
+          <tbody>
+            <tr><td><b>Cluster membership and configuration</b></td><td>Kubernetes stores all cluster state in etcd; Kafka's KRaft mode manages metadata with Raft</td></tr>
+            <tr><td><b>Leader election and locks</b></td><td>Database failover managers (Patroni uses etcd, Consul or ZooKeeper), schedulers, singleton jobs</td></tr>
+            <tr><td><b>Service discovery</b></td><td>Consul, ZooKeeper</td></tr>
+            <tr><td><b>Strongly consistent databases</b></td><td>CockroachDB, TiDB, YugabyteDB and Spanner run a consensus group per range of data, so it scales out</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Keep consensus clusters small (3 or 5 nodes, spread across zones), keep what's stored in them small, and treat them as critical infrastructure. If etcd is unhappy, Kubernetes can't schedule anything.</p>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">PUBLIC POSTMORTEM</span>
+          <h3>Cloudflare: a switch that half-failed</h3>
+          <span class="incident-date">2 Nov 2020</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Affected</dt><dd>API and dashboard</dd></div>
+          <div><dt>Duration</dt><dd>About 6.5 hours</dd></div>
+          <div><dt>Trigger</dt><dd>Partial switch failure</dd></div>
+          <div><dt>Consensus system</dt><dd>etcd (Raft)</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>Cloudflare's control plane used an etcd cluster for coordination, including deciding which database node was the primary. A network switch failed in an unusual way: it didn't go dark, it misbehaved, so some nodes could reach each other while others couldn't. One etcd node could talk to some peers but not others.</p>
+          <p>Raft handles clean failures well. A partial, asymmetric partition is harder: the node that could only see part of the cluster kept timing out, starting elections with higher terms, and disrupting a leader that the rest of the cluster could see perfectly well. Leadership flapped repeatedly, and systems depending on etcd, including the database failover manager, made poor decisions during the churn. The API and dashboard were degraded for about six and a half hours, while traffic through Cloudflare's network itself was unaffected.</p>
+          <p>Cloudflare titled its write-up "A Byzantine failure in the real world": the hardware wasn't lying maliciously, but it behaved inconsistently, which is exactly the kind of failure simple models leave out.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> consensus protects correctness, not availability, and real networks fail in partial ways. Use Raft implementations with "pre-vote" and check-quorum protections against disruptive nodes, spread consensus nodes across failure domains, and make sure the systems that depend on leadership decisions behave safely while the leader is changing.</p>
+        <p class="incident-src">Source: Cloudflare Blog, "A Byzantine failure in the real world", November 2020.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="2" data-unit="node failures">
+        <h3>How many failures can six nodes survive?</h3>
+        <p>Someone proposes a 6-node etcd cluster "for extra safety". Commits need a majority of the 6. How many nodes can fail while the cluster keeps committing writes?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">majority of 6     = 4
+failures allowed  = 6 − 4 = 2
+majority of 5     = 3  → also tolerates 2</div>
+            <p>Two, the same as a 5-node cluster, while every write now waits for 4 acknowledgements instead of 3, and a 3–3 split leaves no majority at all. Use odd sizes: 3 for most clusters, 5 when you need to survive two failures (or a zone outage plus a node). Beyond 7, writes slow down for little gain.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Paxos, Multi-Paxos and Raft <small>the family tree</small></summary>
+        <div class="deep-body">
+          <p>Lamport's Paxos agrees on a single value; Multi-Paxos agrees on a sequence of values with a stable leader, which is what real systems need. Raft is essentially a carefully specified Multi-Paxos with an emphasis on clarity: a strong leader, an explicit election rule, and log matching. Zab (ZooKeeper) and Viewstamped Replication are close cousins. Google's Chubby and Spanner use Paxos; etcd, Consul, CockroachDB and Kafka's KRaft use Raft.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Reads in a consensus system <small>linearizable or not</small></summary>
+        <div class="deep-body">
+          <p>Reading from the leader's local state is fast but can be wrong if that node has just been deposed without knowing it. Linearizable reads must confirm leadership first: either a round of heartbeats to a majority ("read index") or a time-based leader lease that relies on bounded clock drift. etcd offers both linearizable and faster "serializable" reads; choose per request.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Pre-vote and check-quorum <small>taming disruptive nodes</small></summary>
+        <div class="deep-body">
+          <p>A node that's partitioned away keeps timing out and incrementing its term. When it reconnects, its huge term forces a healthy leader to step down. With pre-vote, a node first asks "would you vote for me?" without changing terms, and only starts a real election if a majority says yes. Check-quorum makes a leader step down if it can't hear from a majority. Both target exactly the kind of flapping in Cloudflare's incident.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Byzantine fault tolerance <small>when nodes lie</small></summary>
+        <div class="deep-body">
+          <p>Raft and Paxos assume nodes may crash or be slow, but never send deliberately wrong messages. Byzantine fault-tolerant protocols (PBFT and descendants, used in some blockchains) tolerate arbitrary behaviour, at the cost of more nodes (3f + 1 to survive f) and far more messages. Inside one company's data centres, crash-fault tolerance plus checksums and good hygiene is almost always the right trade.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: a leader with a fencing token</h2>
+<pre class="code" data-lang="python">import etcd3
+
+client = etcd3.client(host="etcd.internal")
+KEY = "/crumb/payout-leader"
+
+def run_as_leader(instance_id, job):
+    lease = client.lease(ttl=10)                       # must be refreshed every few seconds
+    won, resp = client.transaction(
+        compare=[client.transactions.version(KEY) == 0],          # key doesn't exist yet
+        success=[client.transactions.put(KEY, instance_id, lease=lease)],
+        failure=[],
+    )
+    if not won:
+        return                                         # someone else is leader; watch and retry later
+    token = resp[0].response_put.header.revision      # increases with every new leader
+
+    keepalive = start_refreshing(lease)               # background thread calling lease.refresh()
+    try:
+        for creator in creators_due_payout():
+            # The payouts table stores the highest token it has seen and rejects lower ones:
+            #   UPDATE payout_fence SET token = %(t)s WHERE token < %(t)s  -- 0 rows → abort
+            payouts.pay(creator, fencing_token=token)
+    finally:
+        keepalive.stop()
+        lease.revoke()</pre>
+      <p>The lease bounds how long a dead leader blocks others; the revision-based token stops a stale one from doing damage. The second half is the part most implementations forget, and it's the part that would have saved Crumb's payout night.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Leader election through etcd with a lease, and fencing tokens on every write the leader makes."</li><li>"Three or five consensus nodes across zones; never an even number."</li><li>"Consensus for metadata and coordination, not for the high-volume data path."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>A Redis lock with a TTL as the only protection for something like payments.</li><li>"The leader checks whether it's still leader before acting." (It can pause right after checking.)</li><li>Four-node or two-region consensus clusters.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">Why can't a minority partition elect a Raft leader?</p>
+          <div class="q-options">
+            <button data-why="Raft has no such rule about timeouts.">Its election timeout is longer.</button>
+            <button data-why="Term numbers don't depend on partition size.">It can't increase its term.</button>
+            <button data-why="Winning needs votes from a majority of the whole cluster, which a minority can't supply.">Winning requires votes from a majority of all nodes.</button>
+            <button data-why="Clients aren't involved in elections.">Clients refuse to talk to it.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">A deposed Raft leader was paused and wakes up. What stops it from acting as leader?</p>
+          <div class="q-options">
+            <button data-why="Any message it sends or receives carries terms; seeing a higher term makes it step down, and followers reject its old-term requests.">The first message it exchanges reveals a higher term, so it steps down and its requests are rejected.</button>
+            <button data-why="It doesn't know it was paused; that's the problem.">It checks its own clock and realises it was paused.</button>
+            <button data-why="Raft doesn't rely on an external service for this.">An external monitor shuts it down.</button>
+            <button data-why="Its log may be fine; the term is what matters.">Its log is deleted.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">What does a fencing token add on top of a lease-based lock?</p>
+          <div class="q-options">
+            <button data-why="Leases already handle expiry.">It makes the lease last longer.</button>
+            <button data-why="Tokens don't change election speed.">It makes elections faster.</button>
+            <button data-why="Encryption isn't involved.">It encrypts the leader's requests.</button>
+            <button data-why="The resource rejects requests with an older token, so a stale leader that wakes up can't do damage.">The protected resource can reject requests from a stale leader carrying an older token.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">When is a Raft log entry committed?</p>
+          <div class="q-options">
+            <button data-why="The leader writing it alone isn't enough; it could be lost with the leader.">As soon as the leader writes it.</button>
+            <button data-why="A majority storing it guarantees any future leader will have it.">When a majority of nodes have stored it.</button>
+            <button data-why="Waiting for all would mean one slow node blocks everything.">When every node has stored it.</button>
+            <button data-why="Clients don't participate in commitment.">When the client acknowledges it.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">What made Cloudflare's 2020 etcd incident unusual?</p>
+          <div class="q-options">
+            <button data-why="etcd's Raft implementation behaved as designed; the network didn't.">A bug in the Raft algorithm.</button>
+            <button data-why="Not a clean, complete outage; that's what made it hard.">All etcd nodes crashed at once.</button>
+            <button data-why="A partially failed switch let some nodes see each other but not others, causing repeated disruptive elections.">A partly failed switch created an inconsistent partition that caused repeated leader elections.</button>
+            <button data-why="No attacker was involved.">An attacker sent forged Raft messages.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>One leader, provably</h2>
+        <ul>
+          <li>A 3-node etcd cluster across three zones, with pre-vote enabled, used only for coordination.</li>
+          <li>Payouts, the nightly recommendation rebuild and the outbox relay elect their leader through etcd leases.</li>
+          <li>The payouts table stores a fencing token and rejects any lower one. A game day reproduced the GC pause: the stale scheduler's 214 payment attempts were all rejected.</li>
+          <li>Every payout also carries an idempotency key, as a second line of defence.</li>
+        </ul>
+        <p class="next-hook">With the platform's foundations solid, product is next. The home feed still shows recipes from followed creators in time order, and creators with a million followers are posting several times a day. Building each feed on request is starting to hurt.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="4-search-and-indexing.html"><span>Previous lesson</span><b>Search and indexing</b></a>
+        <a class="next" href="../real-systems/4-news-feed.html"><span>Next lesson</span><b>Designing a news feed</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, log, challenge, reduceMotion } = window.Course;
+  const NS = 'http://www.w3.org/2000/svg', svg = $("#raft-svg"), logEl = $('#rf-log');
+  const N = 5, POS = [[360, 60], [600, 140], [520, 270], [200, 270], [120, 140]];
+  let nodes, group, tick, seed = 9, partitioned = false, oldLeaderWrite = null, sawElectionAfterKill = false, killedAt = null;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  function reset() {
+    nodes = Array.from({ length: N }, (_, i) => ({ id: i, alive: true, term: 1, role: i === 0 ? 'leader' : 'follower', votedFor: i === 0 ? 0 : null, log: [], commit: 0, timer: 6 + Math.floor(rnd() * 6), votes: 0 }));
+    group = new Array(N).fill(0); tick = 0;
+  }
+  const reach = (a, b) => nodes[a].alive && nodes[b].alive && group[a] === group[b];
+  const leader = () => nodes.find(n => n.alive && n.role === 'leader' && nodes.filter(m => reach(n.id, m.id)).length >= 0);
+  const upToDate = (cand, voter) => { const lc = cand.log.length ? cand.log[cand.log.length - 1].term : 0, lv = voter.log.length ? voter.log[voter.log.length - 1].term : 0; return lc > lv || (lc === lv && cand.log.length >= voter.log.length); };
+
+  function step() {
+    tick++;
+    nodes.forEach(n => {
+      if (!n.alive) return;
+      if (n.role === 'leader') {
+        // heartbeat + replication to reachable followers
+        let acks = [n.log.length];
+        nodes.forEach(m => {
+          if (n.role !== 'leader' || m.id === n.id || !reach(n.id, m.id)) return;   // stop as soon as we step down
+          if (m.term > n.term) { n.role = 'follower'; n.term = m.term; log(logEl, `n${n.id + 1} saw term ${m.term} and stepped down.`, 'warn'); return; }
+          m.term = n.term; m.role = 'follower'; m.timer = 6 + Math.floor(rnd() * 6);
+          // log matching: follower adopts leader's log (simplified)
+          m.log = n.log.map(e => ({ ...e }));
+          acks.push(m.log.length);
+        });
+        if (n.role !== 'leader') return;
+        acks.sort((a, b) => b - a);
+        const majorityLen = acks.length >= 3 ? acks[2] : 0;
+        if (majorityLen > n.commit && n.log[majorityLen - 1] && n.log[majorityLen - 1].term === n.term) {
+          n.commit = majorityLen;
+          log(logEl, `Leader n${n.id + 1} (term ${n.term}): entry ${majorityLen} stored on a majority. Committed.`, 'ok');
+        }
+        nodes.forEach(m => { if (reach(n.id, m.id) && m.id !== n.id) m.commit = Math.min(n.commit, m.log.length); });
+      } else {
+        n.timer--;
+        if (n.timer <= 0) {
+          n.role = 'candidate'; n.term++; n.votedFor = n.id; n.timer = 6 + Math.floor(rnd() * 6);
+          let votes = 1;
+          nodes.forEach(m => {
+            if (m.id === n.id || !reach(n.id, m.id)) return;
+            if (n.term > m.term) { m.term = n.term; m.votedFor = null; if (m.role === 'leader') { m.role = 'follower'; log(logEl, `n${m.id + 1} saw term ${n.term} and stepped down.`, 'warn'); } m.role = m.role === 'candidate' ? 'follower' : m.role; }
+            if (m.votedFor === null && upToDate(n, m)) { m.votedFor = n.id; votes++; }
+          });
+          if (votes >= 3) {
+            n.role = 'leader';
+            log(logEl, `n${n.id + 1} won the election for term ${n.term} with ${votes} of 5 votes.`, 'info');
+            if (killedAt !== null) { sawElectionAfterKill = true; challenge($('#rf-ch1'), true); }
+            if (partitioned) maybeCh2();
+          } else log(logEl, `n${n.id + 1} started an election for term ${n.term}, got ${votes} vote${votes > 1 ? 's' : ''}. Not a majority.`, 'warn');
+        }
+      }
+    });
+    render();
+  }
+  function maybeCh2() {
+    const l = nodes.find(n => n.alive && n.role === 'leader' && group[n.id] === 1);
+    if (l && oldLeaderWrite && l.commit > 0 && l.log.length) challenge($('#rf-ch2'), true);
+  }
+
+  function render() {
+    svg.innerHTML = '';
+    const mk = (tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+    if (partitioned) mk('rect', { x: 10, y: 10, width: 700, height: 310, rx: 16, class: 'zone', opacity: .25 });
+    for (let a = 0; a < N; a++) for (let b = a + 1; b < N; b++) mk('line', { x1: POS[a][0], y1: POS[a][1], x2: POS[b][0], y2: POS[b][1], class: nodes[a].alive && nodes[b].alive && group[a] !== group[b] ? 'link cut' : 'link' });
+    nodes.forEach((n, i) => {
+      const [x, y] = POS[i];
+      mk('circle', { cx: x, cy: y, r: 30, class: 'node ' + (!n.alive ? 'dead' : n.role) });
+      mk('text', { x, y: y - 2, class: 't-b mid' }, 'n' + (i + 1));
+      mk('text', { x, y: y + 14, class: 't-s mid' }, n.alive ? 'term ' + n.term : 'down');
+      if (partitioned) mk('text', { x, y: y - 38, class: group[i] ? 't-teal mid' : 't-red mid' }, group[i] ? 'majority side' : 'minority side');
+      const lx = x - 40, ly = y + 38;
+      n.log.slice(-8).forEach((e, k) => { const idx = n.log.length - Math.min(8, n.log.length) + k; mk('rect', { x: lx + k * 11, y: ly, width: 9, height: 12, rx: 2, class: 'entry ' + (idx < n.commit ? 'committed' : 'pending') }); });
+    });
+    const l = nodes.find(n => n.alive && n.role === 'leader');
+    $('#rf-leader').textContent = l ? 'n' + (l.id + 1) + (partitioned && nodes.filter(n => n.alive && n.role === 'leader').length > 1 ? ' (+ a stale one)' : '') : 'electing…';
+    $('#rf-term').textContent = Math.max(...nodes.filter(n => n.alive).map(n => n.term));
+    $('#rf-commit').textContent = Math.max(0, ...nodes.filter(n => n.alive).map(n => n.commit));
+    $('#rf-up').textContent = nodes.filter(n => n.alive).length + ' of 5';
+  }
+
+  $('#rf-write').addEventListener('click', () => {
+    const ls = nodes.filter(n => n.alive && n.role === 'leader');
+    if (!ls.length) return log(logEl, 'No leader right now. The client retries in a moment.', 'warn');
+    const l = partitioned ? (ls.find(n => group[n.id] === 0) || ls[0]) : ls[0];
+    l.log.push({ term: l.term });
+    log(logEl, `Client wrote to n${l.id + 1} (term ${l.term}). Entry ${l.log.length} appended, waiting for a majority…`, 'info');
+    if (partitioned && group[l.id] === 0) { oldLeaderWrite = true; log(logEl, `n${l.id + 1} can only reach 1 other node. This entry can never commit here.`, 'bad'); }
+    const dead = nodes.filter(n => !n.alive).length;
+    l._wroteWithDead = dead;
+    setTimeout(() => { if (dead >= 2 && l.alive && l.role === 'leader' && l.commit >= l.log.length) challenge($('#rf-ch3'), true); }, 1200);
+  });
+  $('#rf-kill').addEventListener('click', () => {
+    const l = nodes.find(n => n.alive && n.role === 'leader'); if (!l) return log(logEl, 'There is no leader to crash right now.', 'info');
+    l.alive = false; killedAt = tick; log(logEl, `Leader n${l.id + 1} crashed. Followers will time out and start an election.`, 'bad'); render();
+  });
+  $('#rf-killf').addEventListener('click', () => {
+    const f = nodes.find(n => n.alive && n.role !== 'leader'); if (!f) return;
+    f.alive = false; log(logEl, `Follower n${f.id + 1} crashed.`, 'bad'); render();
+  });
+  $('#rf-part').addEventListener('click', () => {
+    const l = nodes.find(n => n.alive && n.role === 'leader'); if (!l) return log(logEl, 'Wait for a leader first.', 'info');
+    const other = nodes.find(n => n.alive && n.id !== l.id);
+    group = nodes.map(n => (n.id === l.id || n.id === other.id) ? 0 : 1);
+    partitioned = true; oldLeaderWrite = null;
+    log(logEl, `Partition: n${l.id + 1} (leader) and n${other.id + 1} are cut off from the other three.`, 'bad'); render();
+  });
+  $('#rf-heal').addEventListener('click', () => {
+    nodes.forEach(n => { if (!n.alive) { n.alive = true; n.role = 'follower'; n.timer = 8; n.votedFor = null; } });
+    group = new Array(N).fill(0); partitioned = false;
+    log(logEl, 'Network healed and crashed nodes restarted. Any stale leader will see the higher term and step down.', 'info'); render();
+  });
+
+  reset(); render();
+  log(logEl, 'Cluster running. n1 is leader in term 1.', 'info');
+  setInterval(step, reduceMotion ? 400 : 300);
+})();
+</script>
+</body>
+</html>

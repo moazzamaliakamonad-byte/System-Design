@@ -60,6 +60,11 @@ for (const file of files) {
     if (!existsSync(abs)) fail(file, 'broken-link', m[1]);
   }
 
+  // 1b. A double quote inside an attribute value silently truncates it (e.g. data-why="… "page 2" …").
+  for (const m of markup.matchAll(/\b(data-why|aria-label|title)="[^"]*"[A-Za-z0-9(]/g)) {
+    fail(file, 'broken-attribute', m[0].slice(0, 60));
+  }
+
   // 2. In-page anchors exist.
   const idList = [...markup.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
   const ids = new Set(idList);

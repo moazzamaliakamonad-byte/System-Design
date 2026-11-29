@@ -189,6 +189,10 @@
             <tr><td>Surviving machine or zone failure</td><td>Replication, automatic failover, retries with jitter</td><td><a href="../1-fundamentals/6-fault-tolerance.html">6</a></td></tr>
             <tr><td>Similarity search ("things like this")</td><td>Embeddings + approximate nearest neighbour index</td><td><a href="../real-systems/1-video-recommendation.html">9</a></td></tr>
             <tr><td>Knowing whether it's working</td><td>RED metrics, tracing, SLOs, burn-rate alerts</td><td><a href="../patterns/2-observability.html">15</a></td></tr>
+            <tr><td>Finding things by words, typos and synonyms</td><td>Inverted index, analysers, BM25, CDC from the database</td><td><a href="../databases/4-search-and-indexing.html">18</a></td></tr>
+            <tr><td>Exactly one leader or lock holder</td><td>Consensus (etcd, ZooKeeper), leases, fencing tokens</td><td><a href="../databases/5-consensus.html">19</a></td></tr>
+            <tr><td>Moving money safely</td><td>Idempotency keys, webhooks, double-entry ledger, reconciliation</td><td><a href="../real-systems/6-payments.html">22</a></td></tr>
+            <tr><td>"What's near me?"</td><td>Geohash or quadtree, PostGIS, in-memory geo index for moving objects</td><td><a href="../real-systems/7-nearby-search.html">23</a></td></tr>
           </tbody>
         </table>
       </div>
@@ -233,18 +237,20 @@
             <tr><td>WhatsApp / a chat app</td><td>Connections, ordering, delivery, sync</td><td><a href="../real-systems/3-chat-system.html">17</a>, 3, 12</td></tr>
             <tr><td>YouTube / TikTok recommendations</td><td>Retrieval-ranking funnel, embeddings, cold start</td><td><a href="../real-systems/1-video-recommendation.html">9</a>, 13</td></tr>
             <tr><td>A rate limiter</td><td>Algorithms, distributed counters, fail-open</td><td><a href="../patterns/1-rate-limiting.html">14</a></td></tr>
-            <tr><td>A Twitter/Instagram feed</td><td>Fan-out on write vs read, celebrity accounts, caching</td><td>10, 11, 12, 5</td></tr>
-            <tr><td>A notification system</td><td>Queues, retries, idempotency, push providers, preferences</td><td>12, 6, 14</td></tr>
-            <tr><td>A ticket booking system</td><td>Strong consistency for seats, holds with expiry, payments</td><td>1, 7, 12</td></tr>
+            <tr><td>A Twitter/Instagram feed</td><td>Fan-out on write vs read, celebrity accounts, caching</td><td><a href="../real-systems/4-news-feed.html">20</a>, 10, 12</td></tr>
+            <tr><td>A notification system</td><td>Queues, retries, idempotency, push providers, preferences</td><td><a href="../real-systems/5-notification-system.html">21</a>, 12, 14</td></tr>
+            <tr><td>A ticket booking system</td><td>Strong consistency for seats, holds with expiry, payments</td><td>1, 7, <a href="../real-systems/6-payments.html">22</a></td></tr>
             <tr><td>Dropbox / file sync</td><td>Object storage, chunking, metadata DB, sync cursors</td><td>1, 13, 17</td></tr>
-            <tr><td>Uber / nearby search</td><td>Geospatial indexing, location updates at high write rates, matching</td><td>11, 2, 3</td></tr>
+            <tr><td>Uber / nearby search</td><td>Geospatial indexing, location updates at high write rates, matching</td><td><a href="../real-systems/7-nearby-search.html">23</a>, 11</td></tr>
             <tr><td>A distributed cache</td><td>Consistent hashing, eviction, replication, hot keys</td><td>8, 10</td></tr>
+            <tr><td>A search engine / typeahead</td><td>Inverted index, ranking, autocomplete, keeping the index fresh</td><td><a href="../databases/4-search-and-indexing.html">18</a></td></tr>
+            <tr><td>A payment system / wallet</td><td>Idempotency, state machines, ledger, reconciliation</td><td><a href="../real-systems/6-payments.html">22</a></td></tr>
             <tr><td>A metrics/monitoring system</td><td>Time-series writes, downsampling, cardinality, alerting</td><td>15, 11, 12</td></tr>
           </tbody>
         </table>
       </div>
       <nav class="pager-nav" aria-label="Navigation">
-        <a class="prev" href="../real-systems/3-chat-system.html"><span>Last lesson</span><b>Designing a chat system</b></a>
+        <a class="prev" href="../real-systems/7-nearby-search.html"><span>Last lesson</span><b>Designing nearby search</b></a>
         <a class="next" href="../index.html#course"><span>Back to</span><b>The course map</b></a>
       </nav>
     </section>

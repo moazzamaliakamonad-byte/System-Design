@@ -43,10 +43,16 @@ Every lesson has:
 | 15 | [Observability and SLOs](patterns/2-observability.html) | "Slow for some people", and 214 alerts a week |
 | 16 | [Designing a URL shortener](real-systems/2-url-shortener.html) | 10,000 printed menus with links that must last |
 | 17 | [Designing a chat system](real-systems/3-chat-system.html) | "Chat can't be that hard" |
+| 18 | [Search and indexing](databases/4-search-and-indexing.html) | "chiken curry" returns nothing, slowly |
+| 19 | [Consensus and leader election](databases/5-consensus.html) | Two schedulers, one payout run, paid twice |
+| 20 | [Designing a news feed](real-systems/4-news-feed.html) | A chef with 2 million followers |
+| 21 | [Designing a notification system](real-systems/5-notification-system.html) | Fourteen pushes in an hour |
+| 22 | [Designing payments](real-systems/6-payments.html) | The books are $1,312 out |
+| 23 | [Designing nearby search](real-systems/7-nearby-search.html) | 50,000 food trucks that keep moving |
 
 Plus **[the interview playbook](reference/interview-playbook.html)**: the whole course on one page, with an estimation calculator, numbers worth memorising and practice questions mapped to lessons.
 
-Being written next: search and indexing, consensus in depth, a news feed, a notification system, payments, and nearby search.
+Being written next: collaborative editing, a video pipeline, distributed transactions, batch and stream processing, a web crawler, and multi-region active-active.
 
 ## Running it locally
 
@@ -69,11 +75,11 @@ index.html                 Home page and course map
 assets/course.css          The shared design system (colours, type, every component)
 assets/course.js           Shared behaviour: theme, quizzes, puzzles, chat scenes, code highlighting
 1-fundamentals/            Lessons 0–7
-databases/                 Lessons 8, 10, 11
+databases/                 Lessons 8, 10, 11, 18, 19
 messaging/                 Lesson 12
 networking/                Lesson 13
 patterns/                  Lessons 14, 15
-real-systems/              Lessons 9, 16, 17
+real-systems/              Lessons 9, 16, 17, 20–23
 reference/                 The interview playbook
 scripts/check.mjs          Site checker: links, lesson structure, dark-mode-safe diagrams, banned phrases
 ```

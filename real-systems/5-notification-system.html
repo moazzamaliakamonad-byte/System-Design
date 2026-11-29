@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Designing a Notification System | System Design Notes</title>
+<meta name="description" content="A full design of a notification system: one pipeline for every channel, preferences, deduplication, frequency caps, quiet hours, digests, priority queues, provider limits and device tokens. With a lock-screen simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .lock { max-width: 380px; margin: 0 auto; border-radius: 28px; border: 2px solid var(--rule-strong); background: var(--surface); padding: 18px 14px; min-height: 260px; }
+  .lock-time { text-align: center; font: 700 1.6rem var(--mono); margin-bottom: 10px; }
+  .notif { display: grid; grid-template-columns: 40px minmax(0,1fr); gap: 2px 10px; padding: 9px 10px; border-radius: 14px; background: var(--sunk); margin-bottom: 7px; font-size: .86rem; }
+  .notif.night { box-shadow: inset 3px 0 0 var(--red); }
+  .notif.dup { box-shadow: inset 3px 0 0 var(--amber); }
+  .notif b { font: 700 .74rem var(--mono); color: var(--muted); }
+  .notif span { grid-column: 2; }
+  .lock-empty { text-align: center; color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body data-page="notification-system">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Real systems</a> / Lesson 21</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">21</div>
+  <div>
+    <p class="lesson-kicker">Real systems, lesson 21 of 24</p>
+    <h1>Designing a notification system</h1>
+    <p class="lesson-dek">Every notification spends a little of the user's attention. Spend it well and people come back; spend it carelessly and they switch notifications off, or delete the app. The engineering problem is reliability; the product problem is restraint. A good system handles both in one place.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Uses lessons 12, 14 and 17</li>
+      <li>You'll leave able to design a multi-channel notification pipeline that users don't hate</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">Fourteen pushes in an hour</a></li>
+        <li><a href="#requirements">Requirements</a></li>
+        <li><a href="#pipeline">One pipeline</a></li>
+        <li><a href="#restraint">Restraint, built in</a></li>
+        <li><a href="#ntsim">Simulator: the lock screen</a></li>
+        <li><a href="#delivery">Delivering reliably</a></li>
+        <li><a href="#incident">Incident: Hawaii, 2018</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>Fourteen pushes in an hour</h2>
+      <p class="lede">Crumb sends notifications from four places: the booking service, chat, the feed (likes and comments) and a marketing tool. Each one calls the push providers directly, with its own rules, or none.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#support</span><span class="when">Friday, 09:00</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="user"><span class="av">U</span><div class="who">user in Lisbon <time>09:00</time></div><div class="say"><p>Fourteen notifications in an hour last night. Three of them at 3 a.m. Two were the same "someone liked your recipe". I turned them all off.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>09:05</time></div><div class="say"><p>she also turned off booking reminders, so she missed the class she paid for. and she's a creator with 40k followers</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>09:10</time></div><div class="say"><p>And on Tuesday the marketing blast to 2 million people went out through the same push credentials as booking confirmations. We hit the provider's rate limit, and confirmations were delayed by 25 minutes.</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>09:12</time></div><div class="say"><p>Four senders, no shared rules, no priorities. Every notification should go through one place that knows the user's preferences, their time zone, and what they've already been sent.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="requirements">
+      <h2>Requirements</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal"><h4>Functional</h4><ul><li>Channels: push (iOS, Android), email, in-app inbox; SMS for a few critical cases.</li><li>Per-user preferences by category and channel.</li><li>Quiet hours in the user's own time zone.</li><li>Group similar notifications ("Moazzam and 11 others liked your recipe").</li><li>Track sent, delivered, opened.</li></ul></div>
+        <div class="panel" data-tone="amber"><h4>Non-functional</h4><ul><li>Transactional messages (booking confirmed, payment failed) arrive within seconds, always.</li><li>Marketing can never delay transactional messages.</li><li>No duplicates, even when producers retry.</li><li>Absorb bursts: a 2-million-user campaign must not overload providers or anything else.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="pipeline">
+      <h2>One pipeline</h2>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 290" role="img" aria-labelledby="np">
+          <title id="np">Services publish notification events to Kafka. The notification service checks preferences, deduplicates, applies caps and quiet hours, groups, renders templates, and routes to per-channel priority queues. Channel workers send through push, email and SMS providers, with retries and a dead-letter queue.</title>
+          <defs><marker id="npa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="30" width="110" height="34" rx="6" class="n"/><text x="75" y="52" class="t-s mid">bookings</text>
+          <rect x="20" y="72" width="110" height="34" rx="6" class="n"/><text x="75" y="94" class="t-s mid">chat</text>
+          <rect x="20" y="114" width="110" height="34" rx="6" class="n"/><text x="75" y="136" class="t-s mid">feed</text>
+          <rect x="20" y="156" width="110" height="34" rx="6" class="n"/><text x="75" y="178" class="t-s mid">marketing</text>
+          <path d="M130 47 L 166 100 M130 89 L 166 104 M130 131 L 166 110 M130 173 L 166 116" class="l"/>
+          <rect x="170" y="86" width="80" height="44" rx="8" class="n-violet"/><text x="210" y="112" class="t-b mid">Kafka</text>
+          <path d="M250 108 H 286" class="l" marker-end="url(#npa)"/>
+          <rect x="290" y="30" width="200" height="190" rx="12" class="n-teal"/>
+          <text x="390" y="54" class="t-b mid">notification service</text>
+          <text x="306" y="80" class="t-s">1. preferences and opt-outs</text>
+          <text x="306" y="102" class="t-s">2. dedupe (idempotency key)</text>
+          <text x="306" y="124" class="t-s">3. frequency caps</text>
+          <text x="306" y="146" class="t-s">4. quiet hours (user's zone)</text>
+          <text x="306" y="168" class="t-s">5. group into digests</text>
+          <text x="306" y="190" class="t-s">6. render template, locale</text>
+          <text x="306" y="212" class="t-s">7. route by priority</text>
+          <path d="M490 80 H 526 M490 125 H 526 M490 170 H 526" class="l" marker-end="url(#npa)"/>
+          <rect x="530" y="56" width="100" height="44" rx="8" class="n-red"/><text x="580" y="76" class="t-b mid">urgent</text><text x="580" y="92" class="t-s mid">queue</text>
+          <rect x="530" y="104" width="100" height="44" rx="8" class="n"/><text x="580" y="124" class="t-b mid">normal</text><text x="580" y="140" class="t-s mid">queue</text>
+          <rect x="530" y="152" width="100" height="44" rx="8" class="n-soft"/><text x="580" y="172" class="t-b mid">bulk</text><text x="580" y="188" class="t-s mid">queue</text>
+          <path d="M630 78 H 656 M630 126 H 656 M630 174 H 656" class="l" marker-end="url(#npa)"/>
+          <rect x="660" y="56" width="90" height="140" rx="10" class="n"/><text x="705" y="96" class="t-b mid">senders</text><text x="705" y="116" class="t-s mid">APNs, FCM</text><text x="705" y="132" class="t-s mid">email, SMS</text><text x="705" y="152" class="t-s mid">retry, DLQ</text>
+          <text x="390" y="262" class="t-m mid">producers say what happened; only the notification service decides whether, when and how to tell someone</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> Producers publish facts ("booking 881 confirmed for user 7") rather than calling providers. All the rules live in one service, and separate queues by priority mean a bulk campaign can only ever slow down other bulk messages.</figcaption>
+      </figure>
+      <p>Each priority gets its own queue <em>and its own share of provider capacity</em>. Urgent messages (booking confirmed, payment failed, security alerts) bypass caps and quiet hours, and have reserved throughput. Bulk campaigns trickle out at a controlled rate, which is what Tuesday's blast needed.</p>
+    </section>
+
+    <section id="restraint">
+      <h2>Restraint, built in</h2>
+      <dl class="defs">
+        <dt>Preferences</dt><dd>Per category (bookings, chat, social, marketing) and channel. Checked on every send, so a change applies instantly. Marketing defaults to off where the law requires opt-in.</dd>
+        <dt>Deduplication</dt><dd>Every notification has an idempotency key, usually event ID plus user ID (<a href="../messaging/1-queues-and-streams.html#delivery">lesson 12</a>). A retry from the producer, or a redelivered Kafka message, finds the key already recorded and stops.</dd>
+        <dt>Frequency caps</dt><dd>At most N non-urgent pushes per user per hour and per day: a rate limiter (<a href="../patterns/1-rate-limiting.html">lesson 14</a>) keyed by user, applied to attention instead of requests.</dd>
+        <dt>Quiet hours</dt><dd>Non-urgent notifications during the user's night are held and delivered in the morning, or dropped if stale. Needs the user's time zone, which the app reports.</dd>
+        <dt>Grouping</dt><dd>Hold low-priority, similar events for a short window and send one combined message: "Moazzam and 11 others liked your recipe" instead of twelve pings.</dd>
+      </dl>
+    </section>
+
+    <section id="ntsim">
+      <h2>Simulator: the lock screen</h2>
+      <div class="sim" id="ntsim-box">
+        <div class="sim-head">
+          <h3>One evening of events for the creator in Lisbon</h3>
+          <p>Fourteen events, from 21:30 to 03:10 local time. Switch on the pipeline's rules and watch what actually reaches the phone. Red edges arrived during the night; amber edges are duplicates.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> if you turn on quiet hours, what must still get through at night?</p>
+        <div class="sim-stage"><div class="lock"><div class="lock-time">03:10</div><div id="nt-list"></div></div></div>
+        <div class="sim-controls">
+          <label class="check"><input type="checkbox" id="nt-dedupe"> Deduplicate</label>
+          <label class="check"><input type="checkbox" id="nt-group"> Hourly like digest</label>
+          <label class="check"><input type="checkbox" id="nt-cap"> Cap: 3 non-urgent per hour</label>
+          <label class="check"><input type="checkbox" id="nt-quiet"> Quiet hours 23:00–08:00</label>
+          <label class="check"><input type="checkbox" id="nt-urgent" checked> Urgent bypasses rules</label>
+        </div>
+        <div class="sim-readout">
+          <div><span>Pushes delivered</span><b id="nt-n">–</b></div>
+          <div><span>During the night</span><b id="nt-night">–</b></div>
+          <div><span>Duplicates</span><b id="nt-dup">–</b></div>
+          <div><span>Urgent delivered</span><b id="nt-urg">–</b></div>
+        </div>
+        <div class="challenge" id="nt-ch"><span class="challenge-mark"></span><div><b>Challenge: five pushes or fewer, nothing non-urgent at night, no duplicates, and both urgent messages delivered on time.</b></div></div>
+      </div>
+      <p>Turn off "urgent bypasses rules" with quiet hours on and the payment failure waits until morning, which is exactly the kind of over-correction that makes people miss things they needed. Restraint rules need an explicit exception for what's genuinely urgent.</p>
+    </section>
+
+    <section id="delivery">
+      <h2>Delivering reliably</h2>
+      <ul>
+        <li><strong>Providers are external and rate-limited.</strong> Apple's APNs and Google's FCM accept huge volumes but throttle bursts; email providers have per-second limits. Senders use token buckets per provider and per priority, retry transient failures with backoff and jitter (<a href="../1-fundamentals/6-fault-tolerance.html#retries">lesson 6</a>), and move permanent failures to a dead-letter queue.</li>
+        <li><strong>Device tokens go stale.</strong> When APNs reports a token as no longer valid, or FCM returns "unregistered", delete it. Sending to dead tokens wastes capacity and can hurt deliverability. Users have several devices; store tokens per device.</li>
+        <li><strong>Push is best-effort.</strong> The OS can delay or drop notifications. Anything that must be seen also goes into the in-app inbox, the source of truth, the same way chat syncs from the server (<a href="3-chat-system.html#sync">lesson 17</a>).</li>
+        <li><strong>Track outcomes.</strong> Record sent, delivered (where providers report it) and opened, per notification type. Types with low open rates are candidates for grouping, demotion to the inbox, or deletion.</li>
+      </ul>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">GOVERNMENT INVESTIGATION</span>
+          <h3>Hawaii: a missile alert that couldn't be taken back</h3>
+          <span class="incident-date">13 Jan 2018</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Recipients</dt><dd>Phones across Hawaii</dd></div>
+          <div><dt>Message</dt><dd>"This is not a drill"</dd></div>
+          <div><dt>Time to correct</dt><dd>38 minutes</dd></div>
+          <div><dt>Missing piece</dt><dd>A ready correction</dd></div>
+        </dl>
+        <div class="incident-body">
+          <ol class="timeline">
+            <li><time>08:07 HST</time>During a shift-change drill at the Hawaii Emergency Management Agency, an emergency alert reading "BALLISTIC MISSILE THREAT INBOUND TO HAWAII. SEEK IMMEDIATE SHELTER. THIS IS NOT A DRILL." was sent to phones across the state, and broadcast on TV and radio.</li>
+            <li><time>minutes</time>Officials quickly confirmed there was no missile. But the agency had no pre-prepared correction message, and its procedures didn't cover retracting a false alert through the same channel.</li>
+            <li><time>08:45 HST</time>A correction went out to phones, 38 minutes after the original. In between, people across the islands sought shelter believing an attack was imminent.</li>
+          </ol>
+          <p>The FCC's investigation pointed to weak safeguards: the same software and workflow were used for drills and live alerts, there was no second-person check before a live statewide send, and no plan for correcting a false alert quickly.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> a sent notification can't be unsent. For anything broadcast to many people, separate test and live clearly, require a second approval for large sends, rate-limit campaigns so mistakes can be stopped partway, and keep a ready-made correction path.</p>
+        <p class="incident-src">Source: Federal Communications Commission, Public Safety and Homeland Security Bureau, report on the January 13, 2018 false ballistic missile alert (April 2018).</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="200" data-unit="seconds">
+        <h3>How long does a campaign take to send?</h3>
+        <p>Marketing wants to announce a new cook-along series to 2 million users. The bulk queue is limited to 10,000 pushes per second, so urgent and normal traffic keep their capacity. How long does the campaign take to send?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">2,000,000 pushes / 10,000 per second = 200 seconds (about 3.5 minutes)</div>
+            <p>About three and a half minutes, which is fine for marketing, and that pace is a feature: if the first few thousand opens reveal a broken link or the wrong audience, someone can stop the campaign while most of it hasn't gone out. Sending everything in one burst would be faster, and would turn every mistake into a mistake sent to 2 million people.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Scheduled and delayed notifications <small>"your class starts in 1 hour"</small></summary>
+        <div class="deep-body">
+          <p>Reminders need to fire at a specific future time. Store them in a table indexed by send time; a scheduler (elected leader, <a href="../databases/5-consensus.html#apps">lesson 19</a>) polls for due items in small batches and publishes them. Re-check on send: if the class was cancelled, the reminder must not go out. Time zones and daylight-saving changes are the classic bug source; store UTC, render local.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Choosing the channel <small>push, email or inbox</small></summary>
+        <div class="deep-body">
+          <p>Not every event deserves a push. A useful rule: push for things the user needs to act on soon (a reply to their question, a booking change), email for receipts and long-form, and the in-app inbox for everything, including low-value social activity. Some systems escalate: in-app first, push if unread after an hour, email if still unread after a day.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Measuring notification health <small>beyond open rate</small></summary>
+        <div class="deep-body">
+          <p>Opens alone reward clickbait, the same trap as recommendations (<a href="1-video-recommendation.html#ranking">lesson 9</a>). Also track opt-outs and uninstalls following a notification, by type. A notification type with decent opens but rising opt-outs is spending trust faster than it earns it.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Rich and actionable notifications <small>reply from the lock screen</small></summary>
+        <div class="deep-body">
+          <p>Both iOS and Android support action buttons and inline replies. "Reply" on a chat notification posts straight to the chat service with the user's token; "Snooze" on a reminder reschedules it. Actions must be idempotent too: a double tap on "Confirm attendance" should still mean one confirmation.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: the decision for one notification</h2>
+<pre class="code" data-lang="python">URGENT = {"booking_confirmed", "payment_failed", "security_alert"}
+
+def decide(event, user):
+    key = f"notif:{event.id}:{user.id}"
+    if not redis.set(key, 1, nx=True, ex=7 * 86400):
+        return "duplicate"                                   # already handled this event for this user
+
+    prefs = preferences.get(user.id)
+    if not prefs.allows(event.category, channel="push"):
+        return inbox_only(event, user)                       # still recorded in the in-app inbox
+
+    urgent = event.type in URGENT
+    if not urgent:
+        local = now_in(user.timezone)
+        if quiet_hours(prefs, local):
+            return schedule(event, user, at=morning(user.timezone))
+        if not attention_budget.allow(user.id, per_hour=3, per_day=10):   # token bucket per user
+            return inbox_only(event, user)
+        if event.groupable:
+            return add_to_digest(event, user, window_seconds=900)       # "Moazzam and 11 others…"
+
+    queue = "urgent" if urgent else ("bulk" if event.category == "marketing" else "normal")
+    kafka.send(f"push-{queue}", key=str(user.id), value=render(event, user.locale))
+    return "queued"</pre>
+      <p>Every early return is a decision the old system never made. And note what never happens here: a producer calling APNs directly. The only way to reach a user's phone is through this function.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Producers publish events; one notification service applies preferences, dedupe, caps and quiet hours."</li><li>"Separate queues and provider quotas per priority, so a campaign can't delay a booking confirmation."</li><li>"Push is best-effort; the in-app inbox is the source of truth."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Each service calling the push provider directly.</li><li>No idempotency key, so retries duplicate notifications.</li><li>Quiet hours computed in server time.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">A 2-million-user marketing push delayed booking confirmations by 25 minutes. What's the structural fix?</p>
+          <div class="q-options">
+            <button data-why="More capacity helps, but a big enough campaign can always fill it.">Buy more provider capacity.</button>
+            <button data-why="Nobody wants marketing at 3 a.m. either; timing alone doesn't isolate traffic.">Only send campaigns at night.</button>
+            <button data-why="Separate priority queues with their own capacity mean bulk traffic can only delay other bulk traffic.">Separate queues and capacity per priority, with bulk sends rate-limited.</button>
+            <button data-why="Dropping confirmations is worse.">Drop confirmations during campaigns.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">How do you stop a retried event from producing a second notification?</p>
+          <div class="q-options">
+            <button data-why="Record an idempotency key (event ID + user ID) atomically; a retry finds it and stops.">Record an idempotency key per event and user, and skip if it already exists.</button>
+            <button data-why="Content comparison would block legitimately repeated messages.">Compare the text with the last notification.</button>
+            <button data-why="Delays don't prevent duplicates.">Wait 10 minutes before sending anything.</button>
+            <button data-why="Retries are necessary for reliability.">Tell producers never to retry.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">Quiet hours are on. A payment fails at 2 a.m. What should happen?</p>
+          <div class="q-options">
+            <button data-why="Quiet hours shouldn't hold back genuinely urgent messages.">Hold it until 8 a.m.</button>
+            <button data-why="Dropping a payment failure leaves the user unaware.">Drop it.</button>
+            <button data-why="Email alone may not be seen, and the user still needs to act.">Send it only by email next week.</button>
+            <button data-why="Urgent, actionable messages bypass quiet hours and caps; everything else waits.">Deliver it: urgent types bypass quiet hours.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">APNs reports that a device token is no longer valid. What should the system do?</p>
+          <div class="q-options">
+            <button data-why="Retrying a permanently invalid token wastes capacity.">Retry with exponential backoff.</button>
+            <button data-why="The token is dead; remove it, and keep the user's other devices.">Delete that token, and keep sending to the user's other devices.</button>
+            <button data-why="The user may have other active devices.">Disable all notifications for the user.</button>
+            <button data-why="It's not a provider outage.">Page the on-call engineer.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">What made the 2018 Hawaii false alert so damaging?</p>
+          <div class="q-options">
+            <button data-why="The message was delivered as designed; that was the problem.">The alert system was too slow.</button>
+            <button data-why="Phones displayed it correctly.">Phones showed the wrong text.</button>
+            <button data-why="Weak safeguards on sending, and no ready correction, meant 38 minutes before people were told it was false.">Weak send safeguards and no prepared correction, so it took 38 minutes to retract.</button>
+            <button data-why="It was a human and process failure, not an attack.">The system was hacked.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Fewer, better notifications</h2>
+        <ul>
+          <li>One notification service; producers publish events to Kafka and nothing else talks to APNs, FCM or the email provider.</li>
+          <li>Preferences by category, dedupe keys, a 3-per-hour and 10-per-day cap on non-urgent pushes, quiet hours in local time, and like digests.</li>
+          <li>Urgent, normal and bulk queues with separate provider quotas. Campaigns send at 10,000 per second and need a second person's approval above 50,000 recipients.</li>
+          <li>Push opt-outs fell by a third in a month. The creator in Lisbon turned her notifications back on.</li>
+        </ul>
+        <p class="next-hook">Booking confirmations now always arrive on time. That makes the next problem more visible: Crumb takes money for classes, pays creators, issues refunds, and its books don't quite balance. Last month the totals were off by $1,312.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="4-news-feed.html"><span>Previous lesson</span><b>Designing a news feed</b></a>
+        <a class="next" href="6-payments.html"><span>Next lesson</span><b>Designing payments</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge } = window.Course;
+  // [minutes after 21:00, type, text, event id]
+  const EV = [
+    [30, 'like', 'Rita liked your satay recipe', 'e1'], [34, 'like', 'Jon liked your satay recipe', 'e2'], [35, 'like', 'Jon liked your satay recipe', 'e2'],
+    [41, 'comment', 'Sam commented: "Can I use tofu?"', 'e3'], [48, 'like', 'Ana liked your satay recipe', 'e4'], [52, 'marketing', 'New: weekend baking series!', 'e5'],
+    [58, 'chat', 'New message from a fan', 'e6'], [63, 'like', 'Lee liked your satay recipe', 'e7'], [70, 'booking_confirmed', 'Booking confirmed: Sunday sourdough class', 'e8'],
+    [70, 'booking_confirmed', 'Booking confirmed: Sunday sourdough class', 'e8'], [125, 'like', 'Kim liked your satay recipe', 'e9'], [180, 'comment', 'Max commented: "Made this, delicious"', 'e10'],
+    [365, 'payment_failed', 'Payout failed: update your bank details', 'e11'], [370, 'like', 'Zoe liked your satay recipe', 'e12']
+  ];
+  const URGENT = new Set(['booking_confirmed', 'payment_failed']);
+  const fmt = m => { const h = (21 + Math.floor(m / 60)) % 24, mm = m % 60; return String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); };
+  const isNight = m => { const h = (21 + Math.floor(m / 60)) % 24; return h >= 23 || h < 8; };
+  function run() {
+    const o = { dedupe: $('#nt-dedupe').checked, group: $('#nt-group').checked, cap: $('#nt-cap').checked, quiet: $('#nt-quiet').checked, urgent: $('#nt-urgent').checked };
+    const seen = new Set(), out = [], sentAt = []; let likeBuf = [];
+    const flush = at => { if (!likeBuf.length) return; if (o.cap && sentAt.filter(t => at - t < 60).length >= 3) { likeBuf = []; return; } sentAt.push(at); const n = likeBuf.length; out.push({ m: at, text: n > 1 ? `${likeBuf[0].split(' ')[0]} and ${n - 1} other${n > 2 ? 's' : ''} liked your satay recipe` : likeBuf[0], type: 'like' }); likeBuf = []; };
+    let groupDeadline = null;
+    EV.forEach(([m, type, text, id]) => {
+      if (o.group && groupDeadline !== null && m >= groupDeadline) { flush(groupDeadline); groupDeadline = null; }
+      const dup = seen.has(id); if (o.dedupe && dup) return; seen.add(id);
+      const urgent = URGENT.has(type), bypass = urgent && o.urgent;
+      if (!bypass) {
+        if (o.quiet && isNight(m)) return;                         // held for the morning
+        if (o.cap) { const recent = sentAt.filter(t => m - t < 60 && !t.urgent); if (recent.length >= 3) return; }
+        if (o.group && type === 'like') { likeBuf.push(text); if (groupDeadline === null) groupDeadline = m + 60; return; }
+      }
+      out.push({ m, text, type, dup, urgent }); if (!urgent) sentAt.push(m);
+    });
+    if (o.group && likeBuf.length) { const at = groupDeadline; if (!(o.quiet && isNight(at))) flush(at); }
+    out.sort((a, b) => a.m - b.m);
+    $('#nt-list').innerHTML = out.length ? out.map(n => `<div class="notif${isNight(n.m) ? ' night' : ''}${n.dup ? ' dup' : ''}"><b>${fmt(n.m)}</b><span>${n.urgent ? '<strong>' + n.text + '</strong>' : n.text}</span></div>`).join('') : '<p class="lock-empty">Nothing tonight.</p>';
+    const night = out.filter(n => isNight(n.m) && !n.urgent).length, dups = out.filter(n => n.dup).length, urg = out.filter(n => n.urgent && !n.dup).length;
+    const nEl = $('#nt-n'); nEl.textContent = out.length; nEl.className = out.length <= 5 ? 'good' : 'bad';
+    const ng = $('#nt-night'); ng.textContent = night; ng.className = night ? 'bad' : 'good';
+    const d = $('#nt-dup'); d.textContent = dups; d.className = dups ? 'bad' : 'good';
+    const u = $('#nt-urg'); u.textContent = urg + ' of 2'; u.className = urg === 2 ? 'good' : 'bad';
+    if (out.length <= 5 && !night && !dups && urg === 2) challenge($('#nt-ch'), true);
+  }
+  ['#nt-dedupe', '#nt-group', '#nt-cap', '#nt-quiet', '#nt-urgent'].forEach(id => $(id).addEventListener('change', run));
+  run();
+})();
+</script>
+</body>
+</html>

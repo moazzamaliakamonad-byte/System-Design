@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Designing a News Feed | System Design Notes</title>
+<meta name="description" content="A full design of a social news feed: fan-out on write vs fan-out on read, the celebrity problem and the hybrid approach, timeline storage, hydration, ranking, pagination and deletes. With a fan-out simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body data-page="news-feed">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Real systems</a> / Lesson 20</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">20</div>
+  <div>
+    <p class="lesson-kicker">Real systems, lesson 20 of 24</p>
+    <h1>Designing a news feed</h1>
+    <p class="lesson-dek">"Show me recent posts from everyone I follow" is one sentence and one of the hardest scaling problems in social software. The whole design comes down to one decision: do the work when someone posts, or when someone reads?</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Uses lessons 5, 9, 10, 11 and 12</li>
+      <li>You'll leave able to design push, pull and hybrid feeds and say when each wins</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">A million followers</a></li>
+        <li><a href="#requirements">Requirements and estimates</a></li>
+        <li><a href="#pull">Fan-out on read</a></li>
+        <li><a href="#push">Fan-out on write</a></li>
+        <li><a href="#fosim">Simulator: push, pull or both</a></li>
+        <li><a href="#architecture">The architecture</a></li>
+        <li><a href="#details">The details that bite</a></li>
+        <li><a href="#incident">Field report: Twitter</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>A million followers</h2>
+      <p class="lede">Crumb's "Following" tab builds each feed on request: look up who you follow, fetch their latest recipes, merge, sort, return. It was fast when people followed twenty creators. Now the average user follows two hundred, and some creators have a million followers each.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#eng</span><span class="when">Sunday, 18:30</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="pagerbot"><span class="av">PB</span><div class="who">pagerbot <time>18:30</time></div><div class="say">WARN GET /feed/following p99 2.8s. 214 queries per request (median)</div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>18:34</time></div><div class="say"><p>Every feed load asks 200 creators' timelines for their latest posts, then merges them. At 2,000 feed loads a second that's 400,000 lookups a second, and the slowest of 200 sets the latency.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>18:35</time></div><div class="say"><p>can't we just build everyone's feed in advance?</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>18:36</time></div><div class="say"><p>Then every time the chef with 2 million followers posts, we write 2 million feeds. She posts six times a day.</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>18:37</time></div><div class="say"><p>So the answer is "in advance, except for her". Let's work out where to draw the line.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="requirements">
+      <h2>Requirements and estimates</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal"><h4>Functional</h4><ul><li>A feed of recent posts from creators you follow, newest or best first.</li><li>Infinite scroll through older posts.</li><li>New posts appear within seconds to a minute.</li><li>Deleted posts disappear; unfollowing takes effect.</li></ul></div>
+        <div class="panel" data-tone="amber"><h4>Non-functional</h4><ul><li>Feed loads p99 under 200 ms.</li><li>Feed reads massively outnumber posts.</li><li>Eventually consistent is fine: a post appearing 10 seconds late is acceptable.</li><li>Highly available: degrade to a stale feed, never an empty one.</li></ul></div>
+      </div>
+      <div class="math">feed loads      2M daily users × 10 loads   = 20M/day  ≈ 230/s avg, ~2,000/s peak
+posts           ~100,000/day from ~400,000 creators
+follows         200 per user on average; a few creators have 1M–2M followers</div>
+      <p>Reads outnumber writes by roughly 200 to 1. That ratio usually argues for doing work at write time, so reads are cheap. The celebrity accounts are what complicate it.</p>
+    </section>
+
+    <section id="pull">
+      <h2>Fan-out on read (pull)</h2>
+      <p>Store each creator's posts once. When a user opens the feed, fetch the latest posts from everyone they follow and merge them. This is what Crumb does today.</p>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Good</h4><ul><li>Posting is cheap: one write.</li><li>Always fresh; deletes and unfollows apply instantly.</li><li>No wasted work for users who never open the app.</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Bad</h4><ul><li>Every feed load fans out to hundreds of lookups.</li><li>Tail latency grows with follow count (<a href="../1-fundamentals/5-latency-throughput.html#fanout">lesson 5</a>).</li><li>The most active users pay the most.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="push">
+      <h2>Fan-out on write (push)</h2>
+      <p>Give every user a precomputed timeline: a list of post IDs. When a creator posts, a background worker inserts the post's ID at the top of every follower's timeline. Reading a feed becomes one lookup.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 220" role="img" aria-labelledby="fp">
+          <title id="fp">A creator posts. The post is stored once; an event goes onto a queue; fan-out workers look up the followers and push the post ID onto each follower's timeline list in Redis. Reading a feed reads one list.</title>
+          <defs><marker id="fpa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <rect x="20" y="80" width="100" height="50" rx="10" class="n-amber"/><text x="70" y="104" class="t-b mid">creator</text><text x="70" y="120" class="t-s mid">posts</text>
+          <path d="M120 105 H 156" class="l" marker-end="url(#fpa)"/>
+          <rect x="160" y="80" width="110" height="50" rx="10" class="n"/><text x="215" y="104" class="t-b mid">post store</text><text x="215" y="120" class="t-s mid">stored once</text>
+          <path d="M270 105 H 306" class="l" marker-end="url(#fpa)"/>
+          <rect x="310" y="80" width="90" height="50" rx="10" class="n-violet"/><text x="355" y="110" class="t-b mid">queue</text>
+          <path d="M400 105 H 436" class="l" marker-end="url(#fpa)"/>
+          <rect x="440" y="70" width="120" height="70" rx="10" class="n-teal"/><text x="500" y="98" class="t-b mid">fan-out</text><text x="500" y="116" class="t-s mid">workers</text>
+          <path d="M560 92 L 616 46 M560 105 L 616 105 M560 118 L 616 164" class="l" marker-end="url(#fpa)"/>
+          <rect x="620" y="26" width="130" height="36" rx="6" class="n"/><text x="685" y="49" class="t-s mid">feed:user1 [p9 …]</text>
+          <rect x="620" y="86" width="130" height="36" rx="6" class="n"/><text x="685" y="109" class="t-s mid">feed:user2 [p9 …]</text>
+          <rect x="620" y="146" width="130" height="36" rx="6" class="n"/><text x="685" y="169" class="t-s mid">… × followers</text>
+          <text x="380" y="210" class="t-m mid">reading a feed = one list read + fetching those posts</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> Push turns an expensive read into a cheap one by doing the work once per follower at write time. The cost scales with follower count, which is fine for most creators and terrible for the few with millions.</figcaption>
+      </figure>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Good</h4><ul><li>Feed reads are one fast lookup.</li><li>Read latency doesn't depend on follow count.</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Bad</h4><ul><li>One post from a big creator means millions of writes, and minutes before the last follower sees it.</li><li>Work is wasted on followers who haven't opened the app in months.</li><li>Deletes and unfollows must be fanned out too.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="fosim">
+      <h2>Simulator: push, pull or both</h2>
+      <div class="sim" id="fosim-box">
+        <div class="sim-head">
+          <h3>Where to draw the celebrity line</h3>
+          <p>Creators come in five sizes, from 100 followers to 2 million. Creators above the threshold are <em>pulled</em> at read time; everyone else is <em>pushed</em> to followers' timelines. Fan-out workers can do 50,000 timeline writes per second.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> pushing everything makes reads trivially cheap. Which number goes wrong?</p>
+        <div class="sim-stage">
+          <div class="tablewrap" style="margin:0">
+            <table>
+              <thead><tr><th>Creator size</th><th class="num">Followers</th><th class="num">Posts/s (all such creators)</th><th class="num">Followed per user</th><th>Strategy</th></tr></thead>
+              <tbody id="fo-tiers"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="sim-controls">
+          <div class="range" style="min-width:280px"><label for="fo-t">Pull creators with more than <output id="fo-t-o">–</output></label><input id="fo-t" type="range" min="0" max="5" step="1" value="5"></div>
+        </div>
+        <div class="sim-readout">
+          <div><span>Timeline writes/s</span><b id="fo-w">–</b></div>
+          <div><span>Lookups per feed load</span><b id="fo-l">–</b></div>
+          <div><span>Feed lookups/s at peak</span><b id="fo-ls">–</b></div>
+          <div><span>Big chef's post reaches everyone in</span><b id="fo-c">–</b></div>
+        </div>
+        <div class="challenge" id="fo-ch"><span class="challenge-mark"></span><div><b>Challenge: timeline writes under 50,000/s, feed lookups under 50,000/s, and the big chef's posts visible within 5 seconds.</b></div></div>
+      </div>
+      <p>The hybrid works because creator sizes follow a power law: a handful of accounts have most of the followers. Pull only those few at read time, and each feed load merges one precomputed timeline with a short list of big creators' recent posts, which are hot and almost always cached.</p>
+    </section>
+
+    <section id="architecture">
+      <h2>The architecture</h2>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 290" role="img" aria-labelledby="ar">
+          <title id="ar">Write path: post service stores posts and publishes an event; fan-out workers read the follower graph and push IDs to timeline caches for active users of non-celebrity creators. Read path: feed service reads the user's timeline, merges in celebrity posts, hydrates post IDs into full posts from the post cache, ranks, and returns a page.</title>
+          <defs><marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
+          <text x="20" y="22" class="t-amber">WRITE</text>
+          <rect x="20" y="34" width="110" height="44" rx="8" class="n-amber"/><text x="75" y="61" class="t-b mid">post service</text>
+          <path d="M130 56 H 166" class="l" marker-end="url(#ara)"/>
+          <rect x="170" y="34" width="100" height="44" rx="8" class="n-violet"/><text x="220" y="61" class="t-b mid">Kafka</text>
+          <path d="M270 56 H 306" class="l" marker-end="url(#ara)"/>
+          <rect x="310" y="34" width="130" height="44" rx="8" class="n-teal"/><text x="375" y="54" class="t-b mid">fan-out workers</text><text x="375" y="70" class="t-s mid">skip inactive</text>
+          <path d="M375 78 V 114" class="l" marker-end="url(#ara)"/><text x="385" y="100" class="t-s">followers?</text>
+          <rect x="310" y="118" width="130" height="40" rx="8" class="n"/><text x="375" y="143" class="t-b mid">follow graph</text>
+          <path d="M440 56 H 516" class="l" marker-end="url(#ara)"/>
+          <rect x="520" y="30" width="220" height="56" rx="10" class="n-green"/><text x="630" y="54" class="t-b mid">timeline cache</text><text x="630" y="72" class="t-s mid">per user: last ~800 post IDs</text>
+          <text x="20" y="200" class="t-teal">READ</text>
+          <rect x="20" y="212" width="90" height="44" rx="8" class="n-amber"/><text x="65" y="239" class="t-b mid">app</text>
+          <path d="M110 234 H 146" class="l" marker-end="url(#ara)"/>
+          <rect x="150" y="206" width="140" height="56" rx="10" class="n-teal"/><text x="220" y="230" class="t-b mid">feed service</text><text x="220" y="246" class="t-s mid">merge, hydrate, rank</text>
+          <path d="M290 220 C 420 200, 560 160, 620 90" class="l" marker-end="url(#ara)"/><text x="470" y="170" class="t-s">1. my timeline</text>
+          <path d="M290 238 H 456" class="l" marker-end="url(#ara)"/><text x="373" y="230" class="t-s mid">2. celebrity posts</text>
+          <rect x="460" y="216" width="130" height="44" rx="8" class="n"/><text x="525" y="236" class="t-b mid">recent posts</text><text x="525" y="252" class="t-s mid">per celebrity</text>
+          <path d="M220 262 V 278 H 640 V 262" class="l" marker-end="url(#ara)"/><text x="430" y="274" class="t-s mid">3. hydrate IDs into posts</text>
+          <rect x="600" y="216" width="140" height="44" rx="8" class="n"/><text x="670" y="243" class="t-b mid">post cache</text>
+        </svg>
+        <figcaption><b>Figure 2.</b> Timelines hold only IDs, so they're small and a post is stored once. <em>Hydration</em> turns IDs into full posts (title, image, author, like count) with a batched multi-get from the post cache: the batch endpoint, not N+1 (<a href="../patterns/2-observability.html#tracing">lesson 15</a>).</figcaption>
+      </figure>
+    </section>
+
+    <section id="details">
+      <h2>The details that bite</h2>
+      <ul>
+        <li><strong>Inactive users:</strong> skip fan-out for anyone who hasn't opened the app in, say, 30 days. When they return, build their timeline once with a pull. This alone can cut fan-out work dramatically.</li>
+        <li><strong>Ranking:</strong> chronological is simple and predictable; ranked feeds use the funnel from <a href="1-video-recommendation.html#funnel">lesson 9</a>, with the timeline as the candidate source.</li>
+        <li><strong>Pagination:</strong> use a cursor (the ID or score of the last item shown), never page numbers. New posts arriving at the top would shift page 2 and cause repeats.</li>
+        <li><strong>Deletes and unfollows:</strong> don't chase every copy. Filter at read time: hydration skips deleted posts, and the feed service drops posts from creators you no longer follow. Clean the timelines lazily.</li>
+        <li><strong>Timeline length:</strong> keep a few hundred IDs per user. Scrolling past that falls back to pulling older posts, which almost nobody does.</li>
+      </ul>
+    </section>
+
+    <section id="incident">
+      <h2>From the field</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">CONFERENCE TALK</span>
+          <h3>Twitter: timelines at scale</h3>
+          <span class="incident-date">QCon, 2012</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Timeline reads</dt><dd>~300,000 per second</dd></div>
+          <div><dt>Timeline store</dt><dd>Redis, IDs only</dd></div>
+          <div><dt>Kept per timeline</dt><dd>~800 entries</dd></div>
+          <div><dt>Big accounts</dt><dd>Merged at read time</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>In a widely cited 2012 talk, Raffi Krikorian, then Twitter's VP of platform engineering, described how the home timeline worked. Tweets were written once; fan-out workers inserted tweet IDs into every follower's timeline, held in Redis clusters, with only the most recent several hundred kept per user. Reading a timeline was cheap, because the work had been done at write time, and reads outnumbered writes enormously.</p>
+          <p>The cost showed up with very large accounts: a single tweet from someone with tens of millions of followers meant tens of millions of inserts, and it could take minutes to reach everyone. Twitter's answer was the hybrid: posts from the very largest accounts were merged into timelines at read time instead of fanned out. Inactive users were skipped during fan-out.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> push for the many, pull for the few. Decide the threshold by measuring fan-out cost against read cost, and revisit it as the follower distribution changes.</p>
+        <p class="incident-src">Source: Raffi Krikorian, "Timelines at Scale", QCon San Francisco 2012 (video and slides on InfoQ).</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="12.8" data-unit="GB">
+        <h3>How much memory do the timelines need?</h3>
+        <p>Crumb keeps a timeline for each of its 2 million active users: the latest 800 post IDs, each an 8-byte integer. Ignoring overhead, how much memory is that?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">2,000,000 users × 800 IDs × 8 bytes = 12,800,000,000 bytes ≈ 12.8 GB</div>
+            <p>About 13 GB of raw IDs; with Redis's per-key and list overhead, perhaps 2–3× that, plus replicas. A small Redis cluster holds it comfortably. Storing full posts in each timeline instead would multiply it by the size of a post, which is why timelines hold only IDs.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Storing the follow graph <small>who follows whom</small></summary>
+        <div class="deep-body">
+          <p>Fan-out needs "all followers of X" fast; profile pages need "everyone X follows". Store both directions: <code>followers(creator_id, follower_id)</code> and <code>following(user_id, creator_id)</code>, each partitioned by its first column (<a href="../databases/3-replication-and-sharding.html#shardkey">lesson 11</a>). Writing both on every follow is a small cost for two fast reads; a change stream keeps them in step.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Backpressure during a big post <small>queues absorb bursts</small></summary>
+        <div class="deep-body">
+          <p>A 2-million-follower post creates a burst of 2 million timeline writes. The queue absorbs it, and fan-out workers drain it at their own rate (<a href="../messaging/1-queues-and-streams.html#lagsim">lesson 12</a>). Prioritise: fan out to recently active users first, so the people most likely to look see it soonest.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>The cold-start feed <small>new or returning users</small></summary>
+        <div class="deep-body">
+          <p>A new user follows nobody; a user back after six months has no timeline. Build their first feed with a pull plus recommendations (popular recipes in their region, creators similar to their first follows), then start pushing to them once they're active. An empty feed on first open is one of the fastest ways to lose a new user.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Real-time updates <small>"3 new posts"</small></summary>
+        <div class="deep-body">
+          <p>Rather than pushing whole posts to open apps, push a small signal over the existing WebSocket or SSE connection (<a href="../1-fundamentals/3-protocols.html#realtime">lesson 3</a>): "new posts available". The app shows a "3 new posts" pill and fetches when tapped, so the visible feed never jumps under someone's thumb.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: fan-out and a hybrid read</h2>
+<pre class="code" data-lang="python">CELEBRITY = 100_000          # creators above this are pulled at read time
+TIMELINE_LEN = 800
+
+def on_post_created(event):                     # Kafka consumer
+    post_id, creator = event["post_id"], event["creator_id"]
+    if follower_count(creator) > CELEBRITY:
+        redis.zadd(f"recent:{creator}", {post_id: event["ts"]})      # pulled by readers instead
+        return
+    for batch in active_followers(creator, batch_size=1000):         # skip inactive users
+        with redis.pipeline() as p:
+            for user in batch:
+                p.zadd(f"feed:{user}", {post_id: event["ts"]})
+                p.zremrangebyrank(f"feed:{user}", 0, -TIMELINE_LEN - 1)   # keep the newest 800
+            p.execute()
+
+def read_feed(user, cursor=None, limit=20):
+    max_ts = cursor or "+inf"
+    ids = redis.zrevrangebyscore(f"feed:{user}", max_ts, "-inf", start=0, num=limit * 2, withscores=True)
+    for celeb in followed_celebrities(user):                        # usually a handful
+        ids += redis.zrevrangebyscore(f"recent:{celeb}", max_ts, "-inf", start=0, num=limit, withscores=True)
+    ids.sort(key=lambda x: x[1], reverse=True)
+    posts = [p for p in post_cache.multi_get([i for i, _ in ids]) if p and not p.deleted]
+    page = rank(user, posts)[:limit]
+    return page, (page[-1].ts if page else None)                     # cursor for the next page</pre>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Reads outnumber writes 200 to 1, so fan-out on write to per-user timelines of IDs in Redis."</li><li>"Accounts above a follower threshold are merged at read time; inactive users are skipped during fan-out."</li><li>"Cursor-based pagination, and deletes filtered during hydration."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Pure fan-out on write without addressing celebrities.</li><li>Storing whole posts in every timeline.</li><li>Offset pagination on a feed that changes every second.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">Why does pure fan-out on write break down for celebrity accounts?</p>
+          <div class="q-options">
+            <button data-why="Reads stay cheap with push; the cost is at write time.">Their followers' feeds become slow to read.</button>
+            <button data-why="One post means one write per follower: millions of writes and minutes of delay.">One post requires a write to every follower's timeline: millions of writes.</button>
+            <button data-why="Storage is minor; IDs are tiny.">Their posts are too large to store.</button>
+            <button data-why="Push doesn't depend on who the readers follow.">Their followers follow too many people.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">In a hybrid feed, what happens at read time?</p>
+          <div class="q-options">
+            <button data-why="That's pure pull.">All followed creators are queried.</button>
+            <button data-why="Nothing is fanned out at read time.">The user's posts are pushed to followers.</button>
+            <button data-why="Timelines are precomputed, not rebuilt each time.">The whole timeline is rebuilt from scratch.</button>
+            <button data-why="The precomputed timeline is read and merged with recent posts from the few big creators the user follows.">The precomputed timeline is merged with recent posts from the few big creators the user follows.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">Why do timelines store post IDs rather than full posts?</p>
+          <div class="q-options">
+            <button data-why="IDs keep timelines tiny, and each post exists once, so edits and like counts don't need updating in millions of copies.">They stay small, and each post is stored once, so edits don't touch millions of copies.</button>
+            <button data-why="Redis can store full objects; it's a design choice.">Redis can't store anything but numbers.</button>
+            <button data-why="Hydration adds a step; the point is size and single ownership.">It makes reads skip a step.</button>
+            <button data-why="Privacy isn't the main reason.">For privacy.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">Why use a cursor instead of page numbers for the feed?</p>
+          <div class="q-options">
+            <button data-why="Both can be fast; correctness is the issue.">Cursors are faster to compute.</button>
+            <button data-why="Both work on mobile.">Page numbers don't work on mobile.</button>
+            <button data-why="New posts shift everything down, so “page 2” would repeat items; a cursor continues from the last item seen.">New posts arriving at the top would shift pages and cause repeats or gaps.</button>
+            <button data-why="Caching isn't the reason.">Cursors are easier to cache.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">How did Twitter handle accounts with tens of millions of followers?</p>
+          <div class="q-options">
+            <button data-why="They didn't limit followers.">It capped follower counts.</button>
+            <button data-why="Their tweets were merged into timelines at read time instead of fanned out.">Their tweets were merged at read time instead of being fanned out to every follower.</button>
+            <button data-why="Timelines held IDs, not copies.">It stored a full copy of their tweets per follower.</button>
+            <button data-why="Delays happened with fan-out; the fix was the hybrid.">It accepted multi-hour delays.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>A feed built ahead of time, mostly</h2>
+        <ul>
+          <li>Push for creators up to 100,000 followers, pull for the rest. About 20 creators are pulled.</li>
+          <li>Timelines of the latest 800 post IDs per active user in Redis, about 30 GB including overhead and replicas.</li>
+          <li>Fan-out skips users inactive for 30 days and prioritises the recently active.</li>
+          <li>Feed p99: from 2.8 s to 70 ms. The big chef's posts now appear instantly, because they're pulled.</li>
+        </ul>
+        <p class="next-hook">With feeds, chat, bookings and cook-alongs, Crumb now sends notifications for everything, through four different code paths. A user in Lisbon got 14 pushes in an hour, three of them at 3 a.m.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="../databases/5-consensus.html"><span>Previous lesson</span><b>Consensus and leader election</b></a>
+        <a class="next" href="5-notification-system.html"><span>Next lesson</span><b>Designing a notification system</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge } = window.Course;
+  // [label, followers, posts per second across all such creators, followed per user]
+  const TIERS = [['Home cooks', 100, 15, 100], ['Regulars', 1000, 4, 60], ['Popular', 10000, 1, 25], ['Stars', 100000, 0.2, 10], ['Big chefs', 2000000, 0.05, 5]];
+  const LABELS = ['nobody (push everything)', '1,000 followers', '10,000 followers', '100,000 followers', '1 million followers', 'pull everything'];
+  const CUTS = [Infinity, 1000, 10000, 100000, 1000000, 0];
+  const PEAK_READS = 2000, FANOUT_RATE = 50000;
+  function render() {
+    const i = +$('#fo-t').value, cut = CUTS[i];
+    $('#fo-t-o').textContent = LABELS[i];
+    let writes = 0, lookups = 1, chef = 0;
+    $('#fo-tiers').innerHTML = TIERS.map(([name, f, rate, per]) => {
+      const pulled = i === 5 || f > cut;
+      if (pulled) lookups += per; else writes += f * rate;
+      return `<tr><td>${name}</td><td class="num">${f.toLocaleString()}</td><td class="num">${rate}</td><td class="num">${per}</td><td><b>${pulled ? 'pull at read' : 'push on write'}</b></td></tr>`;
+    }).join('');
+    if (i === 5) lookups -= 1;
+    const bigPulled = i === 5 || 2000000 > cut;
+    chef = bigPulled ? 1 : 2000000 / FANOUT_RATE;
+    const w = $('#fo-w'); w.textContent = Math.round(writes).toLocaleString(); w.className = writes < 50000 ? 'good' : 'bad';
+    $('#fo-l').textContent = lookups;
+    const ls = lookups * PEAK_READS; const lse = $('#fo-ls'); lse.textContent = ls.toLocaleString(); lse.className = ls < 50000 ? 'good' : 'bad';
+    const c = $('#fo-c'); c.textContent = bigPulled ? 'about 1 s (read time)' : Math.round(chef) + ' s'; c.className = chef <= 5 ? 'good' : 'bad';
+    if (writes < 50000 && ls < 50000 && chef <= 5) challenge($('#fo-ch'), true);
+  }
+  $('#fo-t').addEventListener('input', render);
+  render();
+})();
+</script>
+</body>
+</html>

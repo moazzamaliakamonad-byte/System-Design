@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Designing Nearby Search | System Design Notes</title>
+<meta name="description" content="How to answer 'what's near me?' at scale: why latitude/longitude indexes struggle, geohashes and the edge problem, quadtrees, S2 and H3 cells, and handling thousands of moving objects. With a spatial-index simulator.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  #geo-svg { cursor: crosshair; touch-action: manipulation; max-width: 460px; margin: 0 auto; }
+  #geo-svg .pt { fill: var(--muted); opacity: .55; }
+  #geo-svg .pt.cand { fill: var(--amber); opacity: .9; }
+  #geo-svg .pt.hit { fill: var(--teal); opacity: 1; }
+  #geo-svg .pt.miss { fill: var(--red); opacity: 1; }
+  #geo-svg .cell { fill: none; stroke: var(--rule-strong); stroke-width: .6; }
+  #geo-svg .qcell { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.2; opacity: .7; }
+  #geo-svg .ring { fill: none; stroke: var(--teal); stroke-width: 2; stroke-dasharray: 5 4; }
+  #geo-svg .me { fill: var(--ink); }
+  #geo-svg .frame { fill: var(--surface); stroke: var(--rule); }
+</style>
+</head>
+<body data-page="nearby-search">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Real systems</a> / Lesson 23</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">23</div>
+  <div>
+    <p class="lesson-kicker">Real systems, lesson 23 of 24</p>
+    <h1>Designing nearby search</h1>
+    <p class="lesson-dek">"What's within 2 km of me?" is a question databases weren't built for. Indexes sort things along one line, and the world has two dimensions. The trick is to fold the map into a line in a way that keeps neighbours close, and to remember that the fold has seams.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Uses lessons 1, 8, 10 and 18</li>
+      <li>You'll leave able to design location search for static places and moving objects</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">What's cooking near me?</a></li>
+        <li><a href="#naive">Why lat/lng indexes struggle</a></li>
+        <li><a href="#geohash">Geohashes</a></li>
+        <li><a href="#quadtree">Quadtrees</a></li>
+        <li><a href="#geosim">Simulator: find the trucks</a></li>
+        <li><a href="#cells">S2 and H3</a></li>
+        <li><a href="#moving">Things that move</a></li>
+        <li><a href="#incident">Field report: Uber's H3</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>What's cooking near me?</h2>
+      <p class="lede">Crumb is launching two things off the screen: in-person cook-along classes, and pop-up food trucks run by its creators. Both need the same screen: a map of what's within walking distance, right now.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#eng</span><span class="when">Monday, 11:00</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>11:00</time></div><div class="say"><p>launch is in 4 cities. 30,000 class venues, and up to 50,000 trucks that move around all day. "near me" has to feel instant</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>11:06</time></div><div class="say"><p>First attempt: <code>WHERE lat BETWEEN … AND lng BETWEEN …</code> with an index on each. 900 ms. The database uses the latitude index, finds every venue in a band across the whole country at that latitude, then filters by longitude.</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>11:08</time></div><div class="say"><p>And each truck reports its position every 4 seconds. That's 12,500 location writes a second, all to rows the search is reading.</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>11:10</time></div><div class="say"><p>Two problems: indexing two dimensions, and indexing things that won't stand still. Different answers for each.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="naive">
+      <h2>Why lat/lng indexes struggle</h2>
+      <p>A B-tree (<a href="../1-fundamentals/1-storage.html#indexes">lesson 1</a>) sorts one value. An index on latitude finds a horizontal band; an index on longitude finds a vertical band; the database can use one and filter, or intersect two large sets. Either way it touches far more rows than the small square you wanted, especially in a dense city where a thin band of latitude holds thousands of places.</p>
+      <p>What's needed is a single sortable key where places that are close on the map are usually close in the key. Then "nearby" becomes "a few small ranges of the key", which any index handles well.</p>
+    </section>
+
+    <section id="geohash">
+      <h2>Geohashes</h2>
+      <p>A <strong>geohash</strong> divides the world in half by longitude (left 0, right 1), then the chosen half by latitude, then by longitude again, and so on, interleaving the bits. Every 5 bits become one base32 character. Each extra character divides a cell into 32 smaller ones.</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 240" role="img" aria-labelledby="gh">
+          <title id="gh">A square is split into four quadrants labelled with bit pairs, and one quadrant is split again. Points in the same small cell share a long prefix; a point just across a cell edge can have a very different hash.</title>
+          <rect x="30" y="20" width="200" height="200" class="n"/>
+          <path d="M130 20 V 220 M30 120 H 230" class="l-ink"/>
+          <text x="80" y="74" class="t-b mid">01</text><text x="180" y="74" class="t-b mid">11</text><text x="80" y="174" class="t-b mid">00</text><text x="180" y="174" class="t-b mid">10</text>
+          <text x="130" y="236" class="t-s mid">one level: 2 bits</text>
+          <rect x="290" y="20" width="200" height="200" class="n"/>
+          <path d="M390 20 V 220 M290 120 H 490" class="l-ink"/>
+          <rect x="390" y="20" width="100" height="100" class="n-teal" opacity=".5"/>
+          <path d="M440 20 V 120 M390 70 H 490" class="l-ink"/>
+          <text x="415" y="50" class="t-s mid">1101</text><text x="465" y="50" class="t-s mid">1111</text><text x="415" y="100" class="t-s mid">1100</text><text x="465" y="100" class="t-s mid">1110</text>
+          <text x="390" y="236" class="t-s mid">two levels: same prefix = same region</text>
+          <circle cx="383" cy="125" r="6" class="f-red"/><circle cx="397" cy="125" r="6" class="f-red"/>
+          <text x="560" y="60" class="t-m">Crumb's kitchen in London:</text>
+          <text x="560" y="84" class="t">gcpvj0</text><text x="620" y="84" class="t-s">  ±0.6 km</text>
+          <text x="560" y="108" class="t">gcpvj0dz</text><text x="640" y="108" class="t-s">  ±19 m</text>
+          <text x="560" y="150" class="t-red">The edge problem:</text>
+          <text x="560" y="172" class="t-s">the red points are 15 m apart,</text>
+          <text x="560" y="190" class="t-s">but in different top cells:</text>
+          <text x="560" y="208" class="t-s">their hashes share no prefix.</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> Same prefix means same cell, so a prefix query on an ordinary index finds everything in a cell. But the reverse isn't true: nearby points can have completely different hashes across a cell edge. Always search the cell <em>and its eight neighbours</em>.</figcaption>
+      </figure>
+      <p>A nearby search with geohashes: pick a precision whose cells are about the size of the search radius, compute the user's cell and its 8 neighbours, fetch everything in those 9 cells (9 prefix range scans), then compute exact distances and drop anything outside the radius. Geohashes are easy to store in any database or cache, which is why they're everywhere. Redis's GEO commands use a 52-bit geohash under the hood.</p>
+    </section>
+
+    <section id="quadtree">
+      <h2>Quadtrees</h2>
+      <p>Fixed grids waste effort: a cell in central London might hold 2,000 places while a cell over the sea holds none. A <strong>quadtree</strong> adapts. Start with one square; whenever a square holds more than, say, 50 points, split it into four; repeat. Dense areas get small cells, empty areas stay large. A search walks down only the branches that intersect the search circle.</p>
+      <p>Quadtrees usually live in memory, built at startup and updated as places change. They're a good fit for places that change slowly (venues, restaurants) and less so for thousands of objects moving every few seconds, where constant splitting and merging becomes the bottleneck.</p>
+    </section>
+
+    <section id="geosim">
+      <h2>Simulator: find the trucks</h2>
+      <div class="sim" id="geosim-box">
+        <div class="sim-head">
+          <h3>1,500 food trucks, crowded in the city centre</h3>
+          <p>Click (or tap) the map to search from that spot. Amber points are candidates the index had to read; teal points are real matches within the radius; red points are matches the search missed.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> if a geohash search reads only the cell you're standing in, what goes wrong near the edge of that cell?</p>
+        <div class="sim-stage"><svg id="geo-svg" viewBox="0 0 420 420" role="img" aria-label="Map of food trucks with grid cells and the search radius."></svg></div>
+        <div class="sim-controls">
+          <div class="seg" id="geo-mode" role="group" aria-label="Index">
+            <button type="button" data-value="one" aria-pressed="true">Geohash: my cell only</button>
+            <button type="button" data-value="nine" aria-pressed="false">Geohash: cell + 8 neighbours</button>
+            <button type="button" data-value="quad" aria-pressed="false">Quadtree</button>
+          </div>
+          <div class="range"><label for="geo-prec">Grid cells per side <output id="geo-prec-o">8</output></label><input id="geo-prec" type="range" min="2" max="5" value="3"></div>
+          <div class="range"><label for="geo-r">Search radius <output id="geo-r-o">35</output></label><input id="geo-r" type="range" min="15" max="80" value="35"></div>
+        </div>
+        <div class="sim-readout">
+          <div><span>Candidates read</span><b id="geo-cand">–</b></div>
+          <div><span>Real matches found</span><b id="geo-hit">–</b></div>
+          <div><span>Matches missed</span><b id="geo-miss">–</b></div>
+        </div>
+        <div class="challenge" id="geo-ch1"><span class="challenge-mark"></span><div><b>Challenge 1:</b> search near a cell edge and make the "my cell only" search miss trucks that are right next to you.</div></div>
+        <div class="challenge" id="geo-ch2"><span class="challenge-mark"></span><div><b>Challenge 2:</b> in the crowded centre, find every match while reading fewer than twice as many candidates as there are matches.</div></div>
+      </div>
+      <p>Play with the grid size. Cells much larger than the radius make you read thousands of candidates in the centre; cells much smaller make the 9-cell neighbourhood too small to cover the radius, and you start missing results again. Matching cell size to the radius matters, and in dense areas the quadtree does it for you.</p>
+    </section>
+
+    <section id="cells">
+      <h2>S2 and H3: cells for a round planet</h2>
+      <p>Geohash cells are rectangles in latitude and longitude, so they get narrower towards the poles and have awkward seams. Two widely used libraries do better:</p>
+      <div class="grid-2">
+        <div class="panel" data-tone="teal"><span class="tag">S2 (Google)</span><p>Projects the sphere onto the six faces of a cube and subdivides each face with a quadtree, ordered along a Hilbert curve so that nearby cells usually have nearby IDs. Any region can be covered by a handful of cell ID ranges. Used in Google Maps and in MongoDB's and other databases' geo indexes.</p></div>
+        <div class="panel" data-tone="amber"><span class="tag">H3 (Uber)</span><p>Covers the world in hexagons at 16 resolutions. A hexagon's six neighbours are all the same distance from its centre, which makes "rings" of nearby cells, smoothing and aggregation much cleaner than with squares. Built for analysing and matching supply and demand.</p></div>
+      </div>
+      <p>And don't overlook the database you have: PostgreSQL with PostGIS gives you proper geographic types, distance on a sphere, and GiST (R-tree style) indexes for "within distance" queries. For thousands to millions of static places, it's often all you need.</p>
+    </section>
+
+    <section id="moving">
+      <h2>Things that move</h2>
+      <p>Trucks change position every few seconds; most of those writes are never read before the next one replaces them. So treat live location differently from places:</p>
+      <ul>
+        <li><strong>Keep only the latest position, in memory.</strong> A Redis GEO set (or an in-memory grid per city) holds truck ID → position. Updates overwrite; nothing builds up.</li>
+        <li><strong>Partition by area.</strong> Shard the live index by city or by large cell, so each node handles a region (<a href="../databases/1-consistent-hashing.html">lesson 8</a>). A truck crossing a boundary is removed from one shard and added to another.</li>
+        <li><strong>Expire silence.</strong> Give each position a short TTL; a truck that stops reporting disappears from the map instead of lingering in the wrong place.</li>
+        <li><strong>Send history elsewhere.</strong> If you need the routes later (analytics, disputes), stream updates to Kafka and a cheap store (<a href="../messaging/1-queues-and-streams.html">lesson 12</a>); keep the live index lean.</li>
+        <li><strong>Reduce update rate when possible.</strong> Phones can send updates only after moving a meaningful distance, which cuts writes for parked trucks to nearly zero.</li>
+      </ul>
+    </section>
+
+    <section id="incident">
+      <h2>From the field</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">ENGINEERING BLOG</span>
+          <h3>Uber's H3: why hexagons</h3>
+          <span class="incident-date">2018</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Shape</dt><dd>Hexagons</dd></div>
+          <div><dt>Resolutions</dt><dd>16</dd></div>
+          <div><dt>Used for</dt><dd>Pricing, dispatch, analysis</dd></div>
+          <div><dt>Licence</dt><dd>Open source</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>Uber needs to answer questions like "how many riders are waiting, and how many drivers are free, in this part of the city, right now?" millions of times, to set prices and dispatch cars. Doing that with arbitrary city boundaries or square grids caused problems: squares have neighbours at two different distances (edge and corner), which distorts anything that spreads or smooths values across neighbours.</p>
+          <p>So Uber built H3, a hierarchical grid of hexagons covering the planet at 16 resolutions, from cells larger than countries down to under a square metre, and open-sourced it in 2018. Every hexagon has six equidistant neighbours, so "all cells within k steps" gives a near-circular area. Events (ride requests, driver positions) are bucketed into hexagons, aggregated, and compared cell by cell.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> the spatial index is a modelling choice, not just a performance one. For "what's near me", geohashes or PostGIS are plenty. For analysing supply and demand across a city (where should trucks go at lunchtime?), a hexagonal grid like H3 makes the maths cleaner.</p>
+        <p class="incident-src">Source: Uber Engineering, "H3: Uber's Hexagonal Hierarchical Spatial Index", June 2018.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="12500" data-unit="writes per second">
+        <h3>How many location writes?</h3>
+        <p>50,000 trucks each report their position every 4 seconds while they're open. At peak, all of them are open. How many location updates per second does the live index absorb?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">50,000 trucks / 4 seconds = 12,500 writes per second</div>
+            <p>12,500 writes per second: easy for an in-memory store sharded by city, wasteful for a disk-based database with indexes to update on every write. Sending updates only after a truck moves 25 metres can cut it by an order of magnitude, since most trucks spend most of the day parked.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Distance on a sphere <small>haversine</small></summary>
+        <div class="deep-body">
+          <p>Treating latitude and longitude as flat coordinates works for tiny distances near the equator and gets worse elsewhere: a degree of longitude is 111 km at the equator and about 69 km in London. Use the haversine formula (or PostGIS's geography type) for exact distances, and do it only on the small candidate set the index returns.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Ranking nearby results <small>not just distance</small></summary>
+        <div class="deep-body">
+          <p>"Nearest" is rarely "best". Crumb ranks trucks by a mix of distance (or walking time), rating, whether they're open, and how long the queue is. The spatial index produces candidates; ranking works as in search and recommendations (<a href="../databases/4-search-and-indexing.html#ranking">lesson 18</a>). Search engines like Elasticsearch combine geo filters with text and scoring in one query.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Hot spots <small>everyone in one cell</small></summary>
+        <div class="deep-body">
+          <p>A festival puts 400 trucks and 50,000 phones in one square kilometre. If the live index is sharded by cell, that cell's shard takes all the load: the hot-key problem from <a href="../databases/1-consistent-hashing.html#hot">lesson 8</a>, in geography. Split hot cells into finer cells, replicate their reads, and cache the "what's near" response for a few seconds, since everyone there sees nearly the same answer.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Privacy <small>location is sensitive</small></summary>
+        <div class="deep-body">
+          <p>Live locations of people are some of the most sensitive data a product can hold. Crumb only tracks trucks while they're marked open, shows customers an approximate position until they choose a truck, keeps fine-grained history briefly, and never exposes raw coordinates in public APIs. Design retention and access controls into the system, not afterwards.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: live trucks in Redis, venues in PostGIS</h2>
+<pre class="code" data-lang="python">def report_location(truck_id, city, lng, lat):
+    key = f"trucks:{city}"
+    redis.geoadd(key, (lng, lat, truck_id))               # overwrites the previous position
+    redis.set(f"truck-alive:{truck_id}", 1, ex=30)        # silent for 30 s → treated as closed
+    kafka.send_async("truck-locations", key=truck_id, value={"lng": lng, "lat": lat, "ts": now()})
+
+def trucks_near(city, lng, lat, radius_m=2000, limit=50):
+    hits = redis.geosearch(f"trucks:{city}", longitude=lng, latitude=lat,
+                           radius=radius_m, unit="m", sort="ASC", count=limit * 2, withdist=True)
+    alive = [h for h in hits if redis.exists(f"truck-alive:{h[0]}")]
+    return rank_trucks(alive)[:limit]</pre>
+<pre class="code" data-lang="sql">-- Class venues change rarely: a geography column with a GiST index in Postgres.
+CREATE INDEX venues_location ON venues USING GIST (location);
+
+SELECT id, name, ST_Distance(location, ST_MakePoint(:lng, :lat)::geography) AS metres
+FROM venues
+WHERE ST_DWithin(location, ST_MakePoint(:lng, :lat)::geography, 2000)   -- uses the index
+ORDER BY metres
+LIMIT 50;</pre>
+      <p>Two stores for two kinds of data, the lesson from <a href="../1-fundamentals/1-storage.html">lesson 1</a> again: things that move live in memory and expire; places live in the database with a proper spatial index.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Geohash at a precision near the search radius; query the cell and its 8 neighbours, then filter by exact distance."</li><li>"Moving objects: latest position only, in memory, sharded by city, with a TTL."</li><li>"Static places in PostGIS with a GiST index; ranking by distance plus quality."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Separate B-tree indexes on latitude and longitude as the whole plan.</li><li>Querying only the user's own geohash cell.</li><li>Writing every location update into the main relational database.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="2">
+          <p class="q-text">Why does a geohash search query the user's cell and its eight neighbours?</p>
+          <div class="q-options">
+            <button data-why="Accuracy within a cell is fine; the problem is at edges.">Geohashes are imprecise inside a cell.</button>
+            <button data-why="Nine queries aren't about load spreading.">To spread load across nine servers.</button>
+            <button data-why="Nearby points across a cell edge can have unrelated hashes, so searching only your cell misses them.">Points just across a cell edge can be very close but have completely different hashes.</button>
+            <button data-why="The number nine isn't about privacy.">For privacy.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">What's the main advantage of a quadtree over a fixed grid?</p>
+          <div class="q-options">
+            <button data-why="Dense areas get small cells and sparse areas big ones, so each cell holds a manageable number of points.">It adapts cell size to density.</button>
+            <button data-why="Quadtrees often live in memory; persistence isn't the advantage.">It's stored on disk.</button>
+            <button data-why="It still uses square cells.">It uses hexagons.</button>
+            <button data-why="Distances still need checking.">It removes the need for distance checks.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">50,000 trucks report positions every few seconds. Where should live positions go?</p>
+          <div class="q-options">
+            <button data-why="Every update would rewrite indexed rows on disk, which is wasteful at this rate.">A new row in Postgres for every update.</button>
+            <button data-why="The search index refreshes too slowly and isn't built for this write pattern.">The text search index.</button>
+            <button data-why="Object storage has far too much latency for live queries.">Object storage.</button>
+            <button data-why="Latest-only, in memory, sharded by area, with a TTL; history goes to a stream.">An in-memory geo index keeping only the latest position, sharded by area, with a TTL.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">Why did Uber choose hexagons for H3?</p>
+          <div class="q-options">
+            <button data-why="Storage isn't the reason.">They use less storage.</button>
+            <button data-why="Each hexagon's six neighbours are equidistant, which makes smoothing and ring queries cleaner than squares with edge and corner neighbours.">All six neighbours are the same distance away, which simplifies smoothing and aggregation.</button>
+            <button data-why="Squares can tile the sphere too, with distortion either way.">Squares can't cover a sphere.</button>
+            <button data-why="H3 is hierarchical, but that's not unique to hexagons.">Hexagons are faster to hash.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">An index on latitude and another on longitude: why is "within 2 km" still slow?</p>
+          <div class="q-options">
+            <button data-why="B-trees handle numbers well.">B-trees can't index decimals.</button>
+            <button data-why="The data size isn't the issue.">There are too many columns.</button>
+            <button data-why="Each index finds a long thin band across the map; the database reads one band and filters, touching far more rows than the small area.">Each index finds a long band across the map, so far more rows are read than the small area contains.</button>
+            <button data-why="Indexes are used; they just aren't selective enough.">The database ignores both indexes.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Near me, in milliseconds</h2>
+        <ul>
+          <li>Class venues in PostGIS with a GiST index: "within 2 km" in 4 ms.</li>
+          <li>Live trucks in Redis GEO sets, one per city, with a 30-second liveness TTL; history streamed to Kafka for the lunchtime-demand heatmaps.</li>
+          <li>Phones send updates after moving 25 m or every 30 s, cutting writes from 12,500/s to about 1,400/s.</li>
+          <li>Results ranked by walking time, rating and queue length; exact positions only shown after you choose a truck.</li>
+        </ul>
+        <p class="next-hook">Crumb now runs classes in four cities, trucks on the streets, a recommendation engine, chat, payments and a CDN. The laptop under the desk would not recognise it. If you've made it here, you've designed every part of it.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="6-payments.html"><span>Previous lesson</span><b>Designing payments</b></a>
+        <a class="next" href="../reference/interview-playbook.html"><span>Reference</span><b>The interview playbook</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge, seg } = window.Course;
+  const NS = 'http://www.w3.org/2000/svg', svg = $('#geo-svg'), S = 400, PAD = 10;
+  let seed = 21; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  const PTS = [];
+  for (let i = 0; i < 1500; i++) {
+    const dense = i < 1000;
+    const x = dense ? 200 + gauss() * 45 : rnd() * S, y = dense ? 190 + gauss() * 45 : rnd() * S;
+    PTS.push({ x: Math.max(1, Math.min(S - 1, x)), y: Math.max(1, Math.min(S - 1, y)) });
+  }
+  let mode = 'one', me = { x: 200, y: 200 };
+  const mk = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+
+  // Quadtree with capacity 40
+  function buildQuad() {
+    const root = { x: 0, y: 0, s: S, pts: PTS.slice(), kids: null };
+    (function split(n, depth) {
+      if (n.pts.length <= 40 || depth > 7) return;
+      const h = n.s / 2;
+      n.kids = [[0, 0], [h, 0], [0, h], [h, h]].map(([dx, dy]) => ({ x: n.x + dx, y: n.y + dy, s: h, pts: n.pts.filter(p => p.x >= n.x + dx && p.x < n.x + dx + h && p.y >= n.y + dy && p.y < n.y + dy + h), kids: null }));
+      n.pts = null; n.kids.forEach(k => split(k, depth + 1));
+    })(root, 0);
+    return root;
+  }
+  const QUAD = buildQuad();
+  const circleHits = (c, r, x, y, s) => { const nx = Math.max(x, Math.min(c.x, x + s)), ny = Math.max(y, Math.min(c.y, y + s)); return (c.x - nx) ** 2 + (c.y - ny) ** 2 <= r * r; };
+
+  function render() {
+    const n = 2 ** +$('#geo-prec').value, r = +$('#geo-r').value, cs = S / n;
+    $('#geo-prec-o').textContent = n; $('#geo-r-o').textContent = r;
+    svg.innerHTML = '';
+    const g = mk('g', { transform: `translate(${PAD},${PAD})` });
+    const add = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); g.appendChild(e); return e; };
+    add('rect', { x: 0, y: 0, width: S, height: S, class: 'frame' });
+    let cells = [];
+    if (mode === 'quad') {
+      (function walk(nd) {
+        if (nd.kids) { nd.kids.forEach(walk); return; }
+        add('rect', { x: nd.x, y: nd.y, width: nd.s, height: nd.s, class: 'cell' });
+        if (circleHits(me, r, nd.x, nd.y, nd.s)) cells.push(nd);
+      })(QUAD);
+      cells.forEach(c => add('rect', { x: c.x, y: c.y, width: c.s, height: c.s, class: 'qcell' }));
+    } else {
+      for (let i = 1; i < n; i++) { add('line', { x1: i * cs, x2: i * cs, y1: 0, y2: S, class: 'cell' }); add('line', { y1: i * cs, y2: i * cs, x1: 0, x2: S, class: 'cell' }); }
+      const ci = Math.floor(me.x / cs), cj = Math.floor(me.y / cs);
+      const range = mode === 'one' ? [0] : [-1, 0, 1];
+      range.forEach(dx => range.forEach(dy => { const i = ci + dx, j = cj + dy; if (i >= 0 && j >= 0 && i < n && j < n) cells.push({ x: i * cs, y: j * cs, s: cs }); }));
+      cells.forEach(c => add('rect', { x: c.x, y: c.y, width: c.s, height: c.s, class: 'qcell' }));
+    }
+    const inCells = p => cells.some(c => p.x >= c.x && p.x < c.x + c.s && p.y >= c.y && p.y < c.y + c.s);
+    let cand = 0, hit = 0, miss = 0;
+    PTS.forEach(p => {
+      const near = (p.x - me.x) ** 2 + (p.y - me.y) ** 2 <= r * r, read = inCells(p);
+      if (read) cand++;
+      if (near && read) hit++; if (near && !read) miss++;
+      add('circle', { cx: p.x, cy: p.y, r: near ? 2.6 : 1.8, class: 'pt' + (near ? (read ? ' hit' : ' miss') : (read ? ' cand' : '')) });
+    });
+    add('circle', { cx: me.x, cy: me.y, r, class: 'ring' });
+    add('circle', { cx: me.x, cy: me.y, r: 5, class: 'me' });
+    const c1 = $('#geo-cand'); c1.textContent = cand; c1.className = cand < 2 * Math.max(hit, 1) ? 'good' : 'warn';
+    $('#geo-hit').textContent = hit;
+    const m = $('#geo-miss'); m.textContent = miss; m.className = miss ? 'bad' : 'good';
+    if (mode === 'one' && miss > 0) challenge($('#geo-ch1'), true);
+    const central = Math.hypot(me.x - 200, me.y - 190) < 70;
+    if (central && miss === 0 && hit > 0 && cand < 2 * hit) challenge($('#geo-ch2'), true);
+  }
+  svg.addEventListener('click', e => {
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    me = { x: Math.max(0, Math.min(S, p.x - PAD)), y: Math.max(0, Math.min(S, p.y - PAD)) };
+    render();
+  });
+  seg($('#geo-mode'), v => { mode = v; render(); });
+  ['#geo-prec', '#geo-r'].forEach(id => $(id).addEventListener('input', render));
+  render();
+})();
+</script>
+</body>
+</html>

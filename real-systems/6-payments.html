@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27none%27 stroke=%27%231C232D%27 stroke-width=%272%27/%3E%3Ccircle cx=%279%27 cy=%2710%27 r=%273.4%27 fill=%27%230E6B63%27/%3E%3Ccircle cx=%2716.5%27 cy=%2715.5%27 r=%272.6%27 fill=%27%23B7790A%27/%3E%3C/svg%3E">
+<title>Designing Payments | System Design Notes</title>
+<meta name="description" content="How to take, refund and pay out money safely: integer amounts, payment state machines, idempotency keys, webhooks, double-entry ledgers and reconciliation. With a ledger simulator that lets you break the books.">
+<script>try{var t=localStorage.getItem('crumb-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600;700&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;0,800;1,400&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="../assets/course.css">
+<style>
+  .ledger-wrap { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 760px) { .ledger-wrap { grid-template-columns: 1fr; } }
+  .ledger { max-height: 280px; overflow: auto; border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface); }
+  .ledger table { font-size: .82rem; } .ledger td, .ledger th { padding: 6px 10px; }
+  .ledger tr.dup td { background: var(--red-soft); }
+  .provider { border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface); padding: 10px 12px; font: .82rem/1.7 var(--mono); max-height: 280px; overflow: auto; }
+  .provider h4 { font: 700 .9rem var(--font); margin: 0 0 6px; }
+  .provider .x { color: var(--red); font-weight: 700; }
+</style>
+</head>
+<body data-page="payments">
+<a class="skip" href="#main">Skip to the lesson</a>
+
+<header class="site-top">
+  <div class="site-top-inner">
+    <a class="brand" href="../index.html">
+      <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><circle class="bm-c" cx="13" cy="13" r="11"/><circle class="bm-a" cx="9" cy="10" r="3.2"/><circle class="bm-b" cx="16.5" cy="15.5" r="2.4"/></svg>
+      System Design Notes
+    </a>
+    <span class="top-where"><a href="../index.html#course">Real systems</a> / Lesson 22</span>
+    <span class="top-spacer"></span>
+    <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+      <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+  <div class="reading-bar" aria-hidden="true"></div>
+</header>
+
+<header class="lesson-head">
+  <div class="lesson-num" aria-hidden="true">22</div>
+  <div>
+    <p class="lesson-kicker">Real systems, lesson 22 of 24</p>
+    <h1>Designing payments</h1>
+    <p class="lesson-dek">Most bugs cost time. Payment bugs cost money, other people's money, and every one of them is visible on a bank statement. The good news is that the tools are old and proven: idempotency, state machines, and accounting practices from the fifteenth century.</p>
+    <ul class="lesson-facts">
+      <li><b>30 min</b> read</li>
+      <li>Uses lessons 1, 6, 12 and 19</li>
+      <li>You'll leave able to design a payment flow whose books always balance</li>
+    </ul>
+  </div>
+</header>
+
+<div class="lesson-layout">
+  <nav class="outline" aria-label="In this lesson">
+    <details open>
+      <summary>In this lesson</summary>
+      <p class="outline-title">In this lesson</p>
+      <ol>
+        <li><a href="#story">$1,312 missing</a></li>
+        <li><a href="#money">Representing money</a></li>
+        <li><a href="#flow">A payment, step by step</a></li>
+        <li><a href="#idempotency">Idempotency, end to end</a></li>
+        <li><a href="#ledger">The double-entry ledger</a></li>
+        <li><a href="#ldsim">Simulator: break the books</a></li>
+        <li><a href="#reconcile">Reconciliation</a></li>
+        <li><a href="#incident">Incident: Visa Europe, 2018</a></li>
+        <li><a href="#puzzle">Estimate it</a></li>
+        <li><a href="#deep">Deep dives</a></li>
+        <li><a href="#code">In code</a></li>
+        <li><a href="#interview">In the interview</a></li>
+        <li><a href="#quiz">Check yourself</a></li>
+        <li><a href="#shipped">What Crumb shipped</a></li>
+      </ol>
+    </details>
+  </nav>
+
+  <main class="lesson-main" id="main">
+
+    <section id="story">
+      <h2>$1,312 missing</h2>
+      <p class="lede">Crumb charges for cook-along classes, keeps a 15% fee, pays creators the rest weekly, and refunds cancellations. The money logic was written quickly, with a <code>balance</code> column on each creator that the code adds to and subtracts from.</p>
+      <div class="chat" data-play>
+        <div class="chat-head"><span class="chan">#finance</span><span class="when">Monday, 10:00</span></div>
+        <div class="chat-body">
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>10:00</time></div><div class="say"><p>the accountant says what our payment provider paid out last month and what our database says we earned are $1,312 apart. she'd like to know which one is lying</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>10:20</time></div><div class="say"><p>Found three causes so far. Refund retries after timeouts that refunded twice. A webhook delivered twice that credited a creator twice. And a 15% fee computed in floating point that rounds differently in two places.</p></div></div>
+          <div class="msg" data-who="sre"><span class="av">SR</span><div class="who">SRE <time>10:22</time></div><div class="say"><p>And we can't prove which bookings are affected, because the balance column only holds the current number. There's no history of how it got there.</p></div></div>
+          <div class="msg" data-who="cofounder"><span class="av">CF</span><div class="who">cofounder <time>10:23</time></div><div class="say"><p>how do banks do it?</p></div></div>
+          <div class="msg" data-who="moazzam"><span class="av">MA</span><div class="who">Moazzam <time>10:24</time></div><div class="say"><p>Double-entry bookkeeping. Invented about 600 years ago. We're going to use it.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="money">
+      <h2>Representing money</h2>
+      <ul>
+        <li><strong>Never use floating point.</strong> <code>0.1 + 0.2</code> is not <code>0.3</code> in binary floating point. Store amounts as integers in the currency's smallest unit (cents, pence): <code>2000</code> means $20.00. Or use an exact decimal type.</li>
+        <li><strong>Always store the currency</strong> with the amount. 2000 USD and 2000 JPY are very different amounts, and JPY has no minor unit.</li>
+        <li><strong>Decide rounding once.</strong> A 15% fee on $19.99 is 299.85 cents. Choose a rule (round half to even, or always in the customer's favour), apply it in exactly one function, and make sure the parts add up to the whole: compute the fee, then give the creator <code>total − fee</code>, rather than rounding both independently.</li>
+      </ul>
+    </section>
+
+    <section id="flow">
+      <h2>A payment, step by step</h2>
+      <p>Crumb doesn't touch card numbers; a payment service provider (PSP) like Stripe, Adyen or Braintree does, which keeps Crumb out of most card-security (PCI) scope. The flow, with a modern PSP:</p>
+      <figure class="figure wide">
+        <svg viewBox="0 0 760 300" role="img" aria-labelledby="pf">
+          <title id="pf">The app asks Crumb to start a booking. Crumb creates a pending booking and a payment intent with the provider, using an idempotency key. The app confirms the card directly with the provider, which may require 3-D Secure. The provider sends a signed webhook; Crumb verifies it, records ledger entries and marks the booking paid.</title>
+          <defs><marker id="pfa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker>
+          <marker id="pft" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head-teal"/></marker></defs>
+          <text x="80" y="24" class="t-b mid">app</text><text x="340" y="24" class="t-b mid">Crumb</text><text x="640" y="24" class="t-b mid">payment provider</text>
+          <path d="M80 34 V 290 M340 34 V 290 M640 34 V 290" class="l-faint dash"/>
+          <path d="M80 54 H 336" class="l" marker-end="url(#pfa)"/><text x="208" y="48" class="t-s mid">book class 3, seat 7</text>
+          <text x="340" y="78" class="t-s mid">booking: pending_payment</text>
+          <path d="M340 98 H 636" class="l-teal" marker-end="url(#pft)"/><text x="490" y="92" class="t-teal mid">create intent, 2000 USD, key=bk-881</text>
+          <path d="M640 122 H 344" class="l" marker-end="url(#pfa)"/><text x="490" y="116" class="t-s mid">client secret</text>
+          <path d="M340 146 H 84" class="l" marker-end="url(#pfa)"/><text x="208" y="140" class="t-s mid">client secret</text>
+          <path d="M80 170 H 636" class="l" marker-end="url(#pfa)"/><text x="360" y="164" class="t-s mid">confirm card (maybe 3-D Secure), straight to the provider</text>
+          <text x="640" y="196" class="t-green mid">payment succeeded</text>
+          <path d="M640 220 H 344" class="l-teal" marker-end="url(#pft)"/><text x="490" y="214" class="t-teal mid">signed webhook: payment_intent.succeeded</text>
+          <text x="340" y="246" class="t-s mid">verify signature, dedupe event id,</text>
+          <text x="340" y="262" class="t-s mid">write ledger entries, booking: paid</text>
+          <path d="M340 282 H 84" class="l" marker-end="url(#pfa)"/><text x="208" y="276" class="t-s mid">"You're in"</text>
+        </svg>
+        <figcaption><b>Figure 1.</b> The webhook, not the app, is the source of truth for "payment succeeded": the app can crash, close or lie. Until the webhook arrives the booking stays <code>pending_payment</code>, and the seat is held for a limited time.</figcaption>
+      </figure>
+      <p>Model each payment as an explicit <strong>state machine</strong>: <code>created → requires_action → processing → succeeded | failed</code>, then <code>succeeded → partially_refunded | refunded</code>. Every transition is recorded with a timestamp and a reason, and invalid transitions (refunding a failed payment) are rejected in code and in the database. Crucially, there's an <strong>unknown</strong> state: when a request times out, you don't know whether money moved, and the system must find out rather than guess.</p>
+    </section>
+
+    <section id="idempotency">
+      <h2>Idempotency, end to end</h2>
+      <p>Every operation that moves money must be safe to retry, because networks guarantee you'll retry (<a href="../1-fundamentals/0-prerequisites.html#deep">lesson 0</a>, <a href="../messaging/1-queues-and-streams.html#delivery">lesson 12</a>):</p>
+      <ul>
+        <li><strong>App → Crumb:</strong> the Book button sends an idempotency key, so a double tap creates one booking.</li>
+        <li><strong>Crumb → provider:</strong> every create, capture and refund call carries an idempotency key derived from Crumb's own IDs (<code>refund-booking-881</code>). If the response is lost and Crumb retries, the provider returns the original result instead of refunding again. This one header would have prevented the double refunds.</li>
+        <li><strong>Provider → Crumb:</strong> webhooks are delivered at least once and sometimes out of order. Store each event ID with a uniqueness constraint and skip repeats; check the payment's current state before applying a transition.</li>
+      </ul>
+    </section>
+
+    <section id="ledger">
+      <h2>The double-entry ledger</h2>
+      <p>Instead of balance columns that get changed, record every movement of money as an immutable <strong>journal entry</strong> made of two or more lines that <em>sum to zero</em>. Money is never created or destroyed; it only moves between accounts. Balances are computed by summing lines, so the history is the data.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Event</th><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+          <tbody>
+            <tr><td rowspan="3"><b>Booking paid</b> ($20, 15% fee)</td><td>Cash at provider</td><td class="num">20.00</td><td class="num"></td></tr>
+            <tr><td>Owed to creator</td><td class="num"></td><td class="num">17.00</td></tr>
+            <tr><td>Crumb revenue</td><td class="num"></td><td class="num">3.00</td></tr>
+            <tr><td rowspan="2"><b>Weekly payout</b></td><td>Owed to creator</td><td class="num">17.00</td><td class="num"></td></tr>
+            <tr><td>Cash at provider</td><td class="num"></td><td class="num">17.00</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The rules: entries are append-only (a mistake is fixed with a new reversing entry, never an edit), every entry balances, and every line references the business event that caused it (booking 881, refund 204). Now "why does this creator's balance say $340?" has an answer: here are the 31 entries that made it. And if any code path ever writes an unbalanced entry, the database rejects it.</p>
+    </section>
+
+    <section id="ldsim">
+      <h2>Simulator: break the books</h2>
+      <div class="sim" id="ldsim-box">
+        <div class="sim-head">
+          <h3>Crumb's ledger next to the provider's records</h3>
+          <p>Each button is a real operation. Turn on the network problems, then see whether Crumb's ledger still matches what the provider actually did with the money.</p>
+        </div>
+        <p class="predict"><b>Predict first:</b> the refund request times out after the provider has already refunded, and Crumb retries without an idempotency key. Who notices first: the ledger, the customer, or reconciliation?</p>
+        <div class="sim-stage">
+          <div class="ledger-wrap">
+            <div class="ledger"><table><thead><tr><th>Ref</th><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody id="ld-rows"></tbody></table></div>
+            <div class="provider" id="ld-provider"></div>
+          </div>
+        </div>
+        <div class="sim-controls">
+          <button class="btn btn-primary" type="button" id="ld-book">Book a $20 class</button>
+          <button class="btn" type="button" id="ld-refund">Refund the last booking</button>
+          <button class="btn" type="button" id="ld-pay">Pay the creator</button>
+          <button class="btn" type="button" id="ld-reset">Reset</button>
+          <label class="check"><input type="checkbox" id="ld-lost"> Network: first response is lost</label>
+          <label class="check"><input type="checkbox" id="ld-dupwh"> Webhooks delivered twice</label>
+          <label class="check"><input type="checkbox" id="ld-idem"> Idempotency keys</label>
+          <label class="check"><input type="checkbox" id="ld-dedupe"> Dedupe webhook events</label>
+        </div>
+        <div class="sim-readout">
+          <div><span>Ledger balances (debits = credits)</span><b id="ld-trial">–</b></div>
+          <div><span>Cash: ledger vs provider</span><b id="ld-cash">–</b></div>
+          <div><span>Reconciliation breaks</span><b id="ld-breaks">–</b></div>
+        </div>
+        <div class="challenge" id="ld-ch1"><span class="challenge-mark"></span><div><b>Challenge 1:</b> make the provider move money twice while Crumb's ledger records it once.</div></div>
+        <div class="challenge" id="ld-ch2"><span class="challenge-mark"></span><div><b>Challenge 2:</b> make Crumb's ledger record one payment twice.</div></div>
+        <div class="challenge" id="ld-ch3"><span class="challenge-mark"></span><div><b>Challenge 3:</b> with both network problems switched on, book, refund and pay out, and finish with zero reconciliation breaks.</div></div>
+      </div>
+      <p>Notice that the ledger always balances, even when it's wrong. Double entry catches money appearing or vanishing <em>inside</em> your books; it can't see a refund that happened twice at the provider. That's what reconciliation is for.</p>
+    </section>
+
+    <section id="reconcile">
+      <h2>Reconciliation</h2>
+      <p>Every day, compare Crumb's ledger with the provider's settlement reports: every charge, refund, fee and payout, matched one to one by reference. Anything unmatched is a <strong>break</strong>, and someone investigates it before it becomes a month-end mystery.</p>
+      <ul>
+        <li>A charge at the provider with no ledger entry: a lost webhook. Fetch the event and record it.</li>
+        <li>A ledger entry with no provider charge: a bug, or a webhook you shouldn't have trusted.</li>
+        <li>Two provider refunds for one Crumb refund: a missing idempotency key. Recover the money and fix the code.</li>
+      </ul>
+      <p>Reconciliation turns "the books are off by $1,312 somewhere" into "these four bookings, for these reasons", within a day of it happening.</p>
+    </section>
+
+    <section id="incident">
+      <h2>From the incident archive</h2>
+      <article class="incident">
+        <div class="incident-top">
+          <span class="incident-label">LETTER TO UK PARLIAMENT</span>
+          <h3>Visa Europe: 5.2 million failed transactions</h3>
+          <span class="incident-date">1 Jun 2018</span>
+        </div>
+        <dl class="incident-facts">
+          <div><dt>Transactions attempted</dt><dd>~51.2 million</dd></div>
+          <div><dt>Failed to process</dt><dd>~5.2 million</dd></div>
+          <div><dt>Peak failure rate</dt><dd>About 35% in one window</dd></div>
+          <div><dt>Cause</dt><dd>A partly failed switch</dd></div>
+        </dl>
+        <div class="incident-body">
+          <p>On a Friday afternoon in June 2018, card payments across the UK and Europe began failing. In its letter to the UK Treasury Committee, Visa explained that a component in a switch in one of its UK data centres had failed in a way that prevented the backup switch from taking over. Systems kept trying to use the broken path.</p>
+          <p>Over about ten hours, roughly 5.2 million of 51.2 million Visa transactions in the region failed to process. Shoppers stood at tills with cards declined, and many tried again, sometimes leading to confusion about whether they'd been charged twice. Visa worked with banks afterwards to make sure customers weren't left out of pocket.</p>
+          <p>It's a fault-tolerance failure (<a href="../1-fundamentals/6-fault-tolerance.html">lesson 6</a>) with a payments twist: when a payment's outcome is uncertain, people retry, and every system along the way needs idempotency and reconciliation to sort out what actually happened.</p>
+        </div>
+        <p class="incident-lesson"><b>The lesson for Crumb:</b> design for "we don't know if it worked". Record payments as pending until the provider confirms, retry only with idempotency keys, reconcile daily, and make sure the customer never pays twice for one thing, whatever the network did.</p>
+        <p class="incident-src">Source: Visa Europe, letter to the House of Commons Treasury Committee, 15 June 2018.</p>
+      </article>
+    </section>
+
+    <section id="puzzle">
+      <h2>Estimate it</h2>
+      <div class="puzzle" data-answer="5000" data-unit="dollars">
+        <h3>What does half a cent cost?</h3>
+        <p>A floating-point rounding difference loses, on average, half a cent per transaction between two parts of the system. Crumb processes about a million transactions a year. How far apart, in dollars, will the two parts drift in a year?</p>
+        <details>
+          <summary>Show the working</summary>
+          <div class="work">
+            <div class="math">1,000,000 transactions × $0.005 = $5,000</div>
+            <p>About $5,000, from an error too small to see in any single transaction. It's also impossible to explain to an auditor without the history. Integer minor units, one rounding function, and "creator gets total minus fee" make it exactly zero.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="deep">
+      <h2>Deep dives</h2>
+      <details class="deep">
+        <summary>Authorise now, capture later <small>holds</small></summary>
+        <div class="deep-body">
+          <p>Card payments can be split into authorisation (the bank reserves the money) and capture (the money actually moves). Crumb could authorise when a class is booked and capture when it starts, so a cancelled class just releases the hold instead of needing a refund. Authorisations expire after several days depending on the card network, so long gaps need care.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Payouts and holding money <small>marketplaces</small></summary>
+        <div class="deep-body">
+          <p>Holding money on behalf of creators brings regulatory obligations in many countries. Marketplace products from PSPs (Stripe Connect, Adyen for Platforms) split payments between the platform and the seller and handle onboarding and identity checks. The ledger still matters: it's how Crumb knows what it owes each creator, and why.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Multiple currencies <small>FX</small></summary>
+        <div class="deep-body">
+          <p>Keep a separate balance per currency; never add USD to EUR. A currency conversion is itself a journal entry across two currency accounts, at a recorded rate, with any fee as its own line. Report in one currency by converting at a stated rate and date, but store in the original.</p>
+        </div>
+      </details>
+      <details class="deep">
+        <summary>Fraud and chargebacks <small>money coming back</small></summary>
+        <div class="deep-body">
+          <p>A customer can dispute a charge with their bank months later (a chargeback). The money leaves Crumb's account automatically, plus a fee. Model disputes as their own states and ledger entries, notify the creator, and decide policy upfront: does the creator's balance absorb it? PSPs provide fraud scoring at payment time; use it, and rate-limit payment attempts per card and account (<a href="../patterns/1-rate-limiting.html">lesson 14</a>).</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="code">
+      <h2>In code: a refund that can't happen twice</h2>
+<pre class="code" data-lang="python">def refund_booking(booking_id, amount_cents):
+    booking = bookings.get(booking_id)
+    if booking.payment_state not in ("succeeded", "partially_refunded"):
+        raise InvalidTransition(booking.payment_state, "refund")
+
+    # Same key on every retry: the provider returns the first result instead of refunding again.
+    refund = psp.refunds.create(
+        payment_intent=booking.payment_intent_id,
+        amount=amount_cents,
+        idempotency_key=f"refund-{booking_id}-{amount_cents}",
+    )
+    bookings.set_state(booking_id, "refund_pending", provider_ref=refund.id)
+    # The ledger entry is written when the provider's webhook confirms the refund (below).
+
+def on_webhook(raw_body, signature_header):
+    event = psp.webhooks.construct_event(raw_body, signature_header, WEBHOOK_SECRET)  # verifies signature
+    with db.transaction() as tx:
+        if not tx.execute("INSERT INTO processed_events (id) VALUES (%s) ON CONFLICT DO NOTHING",
+                          (event.id,)).rowcount:
+            return 200                                    # duplicate delivery: already applied
+        if event.type == "charge.refunded":
+            b = bookings.by_intent(tx, event.data.payment_intent)
+            fee = b.fee_cents * event.data.amount_refunded // b.amount_cents
+            ledger.post(tx, ref=f"refund:{event.data.id}", lines=[
+                ("owed_to_creator", +(event.data.amount_refunded - fee)),   # debit
+                ("crumb_revenue",   +fee),                                   # debit
+                ("cash_at_provider", -event.data.amount_refunded),          # credit
+            ])                                            # ledger.post asserts the lines sum to zero
+            bookings.set_state(tx, b.id, "refunded")
+    return 200</pre>
+      <p>The database enforces the rest: a unique constraint on <code>processed_events.id</code>, a deferred constraint (or trigger) that every journal entry's lines sum to zero, and no UPDATE or DELETE permissions on ledger tables for the application's database user.</p>
+    </section>
+
+    <section id="interview">
+      <h2>In the interview</h2>
+      <div class="grid-2">
+        <div class="panel" data-tone="green"><h4>Sounds strong</h4><ul><li>"Amounts as integer minor units with a currency; a PSP holds card data."</li><li>"Idempotency keys on every provider call; webhooks verified, deduped by event ID, and they drive state."</li><li>"An append-only double-entry ledger, reconciled daily against settlement reports."</li></ul></div>
+        <div class="panel" data-tone="red"><h4>Raises flags</h4><ul><li>Floats for money, or a mutable balance column as the source of truth.</li><li>Marking a payment paid because the app said so.</li><li>Retrying charges or refunds without idempotency keys.</li></ul></div>
+      </div>
+    </section>
+
+    <section id="quiz">
+      <h2>Check yourself</h2>
+      <p class="quiz-score" aria-live="polite"></p>
+      <div class="quiz">
+        <div class="q" data-answer="1">
+          <p class="q-text">A refund request times out. What makes it safe to retry?</p>
+          <div class="q-options">
+            <button data-why="Waiting doesn't tell you whether the first request succeeded.">Waiting a minute before retrying.</button>
+            <button data-why="The same idempotency key makes the provider return the first result instead of refunding again.">Sending the same idempotency key, so the provider returns the original result.</button>
+            <button data-why="Checking the ledger doesn't tell you what the provider did.">Checking the ledger first.</button>
+            <button data-why="Not retrying can leave a customer unrefunded.">Never retrying refunds.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="3">
+          <p class="q-text">Why should a booking be marked paid from the provider's webhook rather than the app's confirmation?</p>
+          <div class="q-options">
+            <button data-why="Speed isn't the reason; webhooks can be slower.">Webhooks are faster.</button>
+            <button data-why="The app does talk to the provider directly.">The app can't talk to the provider.</button>
+            <button data-why="Webhooks may arrive twice; that's why they need dedupe.">Webhooks are delivered exactly once.</button>
+            <button data-why="The app can crash, be closed, or be tampered with; the signed webhook comes from the party that actually moved the money.">The signed webhook comes from the party that moved the money; the app can crash or be tampered with.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="0">
+          <p class="q-text">What property must every journal entry in a double-entry ledger have?</p>
+          <div class="q-options">
+            <button data-why="Debits equal credits, so money only moves between accounts and never appears or vanishes.">Its lines sum to zero (debits equal credits).</button>
+            <button data-why="Entries can touch any number of accounts.">It touches exactly one account.</button>
+            <button data-why="Entries are never edited; corrections are new entries.">It can be edited if it's wrong.</button>
+            <button data-why="Negative amounts are normal in signed representations.">All amounts are positive.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="2">
+          <p class="q-text">The ledger balances perfectly, yet the provider refunded one booking twice. What catches it?</p>
+          <div class="q-options">
+            <button data-why="The ledger only sees what Crumb recorded, and it balances.">The ledger's trial balance.</button>
+            <button data-why="Unit tests don't see production events.">Unit tests.</button>
+            <button data-why="Comparing the ledger to the provider's settlement report line by line shows a refund with no matching Crumb record.">Reconciliation against the provider's settlement reports.</button>
+            <button data-why="Customers might not notice a refund in their favour.">The customer will report it.</button>
+          </div>
+        </div><!-- /q -->
+        <div class="q" data-answer="1">
+          <p class="q-text">Why store $19.99 as the integer 1999 rather than 19.99?</p>
+          <div class="q-options">
+            <button data-why="Storage size isn't the issue.">Integers take less space.</button>
+            <button data-why="Binary floating point can't represent most decimal fractions exactly, so sums and rounding drift.">Floating point can't represent most decimal amounts exactly, so totals drift.</button>
+            <button data-why="Providers accept various formats; the concern is correctness.">Payment providers reject decimals.</button>
+            <button data-why="Display is separate from storage.">It's easier to display.</button>
+          </div>
+        </div><!-- /q -->
+      </div>
+      <div class="quiz-result" aria-live="polite"></div>
+    </section>
+
+    <section id="shipped">
+      <div class="ship">
+        <span class="ship-label">WHAT CRUMB SHIPPED</span>
+        <h2>Books that balance, provably</h2>
+        <ul>
+          <li>All amounts are integer cents with a currency; one function computes fees, and creators get total minus fee.</li>
+          <li>Every PSP call carries an idempotency key; webhooks are signature-checked, deduped and drive the payment state machine.</li>
+          <li>An append-only double-entry ledger, with database constraints that every entry sums to zero, replaced the balance columns.</li>
+          <li>A nightly reconciliation job matches every provider transaction. The $1,312 was traced to 61 specific bookings, and the double refunds were recovered.</li>
+        </ul>
+        <p class="next-hook">Crumb's next idea moves off the screen: in-person cook-along classes and pop-up food trucks run by its creators. "Show me what's cooking within 2 km" sounds simple, until you try to answer it for 50,000 moving trucks.</p>
+      </div>
+      <nav class="pager-nav" aria-label="Lessons">
+        <a class="prev" href="5-notification-system.html"><span>Previous lesson</span><b>Designing a notification system</b></a>
+        <a class="next" href="7-nearby-search.html"><span>Next lesson</span><b>Designing nearby search</b></a>
+      </nav>
+    </section>
+  </main>
+</div>
+
+<footer class="site-foot">
+  <div class="site-foot-inner">
+    <span>System Design Notes by <a href="https://github.com/moazzamaliakamonad-byte">Moazzam Ali</a>. Free and open source under the MIT license.</span>
+    <a href="https://github.com/moazzamaliakamonad-byte/System-Design/issues">Found a mistake? Open an issue</a>
+  </div>
+</footer>
+
+<script src="../assets/course.js"></script>
+<script>
+(function () {
+  const { $, challenge } = window.Course;
+  let st, ref = 0;
+  function reset() { st = { lines: [], provider: [], bookings: [], seenEvents: new Set(), keys: new Map(), sawDouble: false, sawDupLedger: false }; ref = 0; render(); }
+  const opt = id => $(id).checked;
+  const money = c => (c / 100).toFixed(2);
+  function post(r, lines, dup) { lines.forEach(([acct, amt]) => st.lines.push({ r, acct, amt, dup })); }
+  // The provider executes the operation; with a lost response, Crumb retries.
+  function callProvider(kind, key, amount) {
+    const attempts = opt('#ld-lost') ? 2 : 1, results = [];
+    for (let i = 0; i < attempts; i++) {
+      if (opt('#ld-idem') && st.keys.has(key)) { results.push(st.keys.get(key)); continue; }
+      const id = kind.slice(0, 2) + '_' + (st.provider.length + 1);
+      const rec = { id, kind, amount, key };
+      st.provider.push(rec); if (opt('#ld-idem')) st.keys.set(key, rec);
+      results.push(rec);
+    }
+    return results;
+  }
+  // Webhook(s) for a provider record; Crumb posts ledger lines when it receives them.
+  function webhook(rec, lines) {
+    const deliveries = opt('#ld-dupwh') ? 2 : 1;
+    for (let i = 0; i < deliveries; i++) {
+      if (opt('#ld-dedupe') && st.seenEvents.has(rec.id)) continue;
+      const dup = st.seenEvents.has(rec.id); st.seenEvents.add(rec.id);
+      post(rec.id, lines, dup); if (dup) st.sawDupLedger = true;
+    }
+  }
+  function book() {
+    const b = 'bk-' + (++ref); st.bookings.push(b);
+    const recs = callProvider('charge', b, 2000);
+    const unique = [...new Set(recs)];
+    if (unique.length > 1) st.sawDouble = true;
+    // Crumb only received the last response, so it only knows about one charge; webhooks come for each real charge.
+    unique.forEach(rec => webhook(rec, [['Cash at provider', 2000], ['Owed to creator', -1700], ['Crumb revenue', -300]]));
+    st.lastBooking = b; render();
+  }
+  function refund() {
+    if (!st.lastBooking) return;
+    const recs = callProvider('refund', 'refund-' + st.lastBooking, -2000);
+    const unique = [...new Set(recs)];
+    if (unique.length > 1) st.sawDouble = true;
+    // Crumb's ledger records one refund from its own request; the provider may have done more.
+    webhook(unique[0], [['Owed to creator', 1700], ['Crumb revenue', 300], ['Cash at provider', -2000]]);
+    st.refunded = true; render();
+  }
+  function payout() {
+    const owed = -st.lines.filter(l => l.acct === 'Owed to creator').reduce((s, l) => s + l.amt, 0);
+    if (owed <= 0) return;
+    const recs = callProvider('payout', 'payout-' + st.provider.length, -owed);
+    const unique = [...new Set(recs)];
+    if (unique.length > 1) st.sawDouble = true;
+    webhook(unique[0], [['Owed to creator', owed], ['Cash at provider', -owed]]);
+    st.paid = true; render();
+  }
+  function render() {
+    $('#ld-rows').innerHTML = st.lines.length ? st.lines.map(l => `<tr class="${l.dup ? 'dup' : ''}"><td>${l.r}</td><td>${l.acct}</td><td class="num">${l.amt > 0 ? money(l.amt) : ''}</td><td class="num">${l.amt < 0 ? money(-l.amt) : ''}</td></tr>`).join('') : '<tr><td colspan="4">No entries yet.</td></tr>';
+    const ledgerRefs = new Set(st.lines.map(l => l.r));
+    $('#ld-provider').innerHTML = '<h4>Provider\'s records</h4>' + (st.provider.length ? st.provider.map(p => `<div class="${ledgerRefs.has(p.id) ? '' : 'x'}">${p.id} ${p.kind} ${money(p.amount)}${ledgerRefs.has(p.id) ? '' : '  (not in ledger)'}</div>`).join('') : '<div>Nothing yet.</div>');
+    const sum = st.lines.reduce((s, l) => s + l.amt, 0);
+    const t = $('#ld-trial'); t.textContent = sum === 0 ? 'yes' : 'no'; t.className = sum === 0 ? 'good' : 'bad';
+    const ledgerCash = st.lines.filter(l => l.acct === 'Cash at provider').reduce((s, l) => s + l.amt, 0);
+    const providerCash = st.provider.reduce((s, p) => s + p.amount, 0);
+    const c = $('#ld-cash'); c.textContent = `$${money(ledgerCash)} vs $${money(providerCash)}`; c.className = ledgerCash === providerCash ? 'good' : 'bad';
+    const dupEntries = new Set(st.lines.filter(l => l.dup).map(l => l.r)).size;
+    const breaks = st.provider.filter(p => !ledgerRefs.has(p.id)).length + dupEntries;
+    const b = $('#ld-breaks'); b.textContent = breaks; b.className = breaks ? 'bad' : 'good';
+    if (st.sawDouble && breaks) challenge($('#ld-ch1'), true);
+    if (st.sawDupLedger) challenge($('#ld-ch2'), true);
+    if (opt('#ld-lost') && opt('#ld-dupwh') && st.bookings.length && st.refunded && st.paid && breaks === 0 && ledgerCash === providerCash) challenge($('#ld-ch3'), true);
+  }
+  $('#ld-book').addEventListener('click', book);
+  $('#ld-refund').addEventListener('click', refund);
+  $('#ld-pay').addEventListener('click', payout);
+  $('#ld-reset').addEventListener('click', reset);
+  reset();
+})();
+</script>
+</body>
+</html>

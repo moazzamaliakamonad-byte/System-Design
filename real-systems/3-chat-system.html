@@ -47,7 +47,7 @@
 <header class="lesson-head">
   <div class="lesson-num" aria-hidden="true">17</div>
   <div>
-    <p class="lesson-kicker">Real systems, lesson 17 of 18</p>
+    <p class="lesson-kicker">Real systems, lesson 17 of 24</p>
     <h1>Designing a chat system</h1>
     <p class="lesson-dek">Chat feels simple because we use it all day. Underneath, every message has to find a person who might be on three devices, or none, arrive once, in order, with ticks that tell the truth, across connections that drop whenever someone walks into a lift.</p>
     <ul class="lesson-facts">
@@ -425,11 +425,11 @@ def handle_sync(device, cursors):                     # {conversation_id: last_s
           <li>Read receipts as positions; presence only for open chats; groups up to 500 with store-once fan-out.</li>
           <li>The first message ever sent on Crumb Chat was from a fan: "can I use butter instead of ghee?". Moazzam answered.</li>
         </ul>
-        <p class="next-hook">That's Crumb today: from a laptop under a desk to two continents, a recommender, a CDN, a message bus and its own chat. If you're preparing for interviews, the playbook pulls all of it into one page you can revise from.</p>
+        <p class="next-hook">Chat brought a new request within a week: "let me search my messages, and search recipes properly while you're at it". The recipe search box still runs a single SQL query with a wildcard, and it is about to become the slowest page in the app.</p>
       </div>
       <nav class="pager-nav" aria-label="Lessons">
         <a class="prev" href="2-url-shortener.html"><span>Previous lesson</span><b>Designing a URL shortener</b></a>
-        <a class="next" href="../reference/interview-playbook.html"><span>Reference</span><b>The interview playbook</b></a>
+        <a class="next" href="../databases/4-search-and-indexing.html"><span>Next lesson</span><b>Search and indexing</b></a>
       </nav>
     </section>
   </main>

@@ -88,7 +88,7 @@
   <div class="wrap">
     <section class="hero">
       <div>
-        <h1>Learn system design by breaking one app, eighteen times.</h1>
+        <h1>Learn system design by breaking one app, again and again.</h1>
         <p>Follow Crumb, a recipe app, from a laptop under a desk to a recommendation engine serving two continents. Each lesson starts with the next thing that breaks, and ends with how it got fixed.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="1-fundamentals/0-prerequisites.html" id="start-btn">Start with lesson 0</a>
@@ -104,7 +104,7 @@
     <section class="map" aria-labelledby="map-title">
       <h2 class="visually-hidden" id="map-title">Crumb's architecture</h2>
       <div class="map-frame">
-        <svg viewBox="0 0 1000 600" role="group" aria-label="Crumb's architecture at the end of the course. Each component links to the lesson where it was built.">
+        <svg viewBox="0 0 1000 680" role="group" aria-label="Crumb's architecture at the end of the course. Each component links to the lesson where it was built.">
           <defs><marker id="ma" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow-head"/></marker></defs>
 
           <rect x="170" y="16" width="600" height="468" rx="18" class="n-soft"/>
@@ -241,6 +241,37 @@
             <rect class="box n-teal" x="874" y="540" width="110" height="46" rx="10"/><text x="929" y="568" class="t-b mid">chat</text>
             <circle class="badge" cx="978" cy="542" r="13"/><text class="badge-t" x="978" y="546">17</text>
           </a>
+          <text x="20" y="618" class="t-m">And as it kept growing: lessons 18 to 23</text>
+          <a href="databases/4-search-and-indexing.html" data-page="search-indexing" aria-label="Lesson 18: Search and indexing.">
+            <rect class="hit" x="20" y="626" width="114" height="54"/>
+            <rect class="box n-violet" x="20" y="630" width="110" height="44" rx="10"/><text x="75" y="657" class="t-b mid">search</text>
+            <circle class="badge" cx="124" cy="632" r="13"/><text class="badge-t" x="124" y="636">18</text>
+          </a>
+          <a href="databases/5-consensus.html" data-page="consensus" aria-label="Lesson 19: Consensus and leader election.">
+            <rect class="hit" x="142" y="626" width="114" height="54"/>
+            <rect class="box n" x="142" y="630" width="110" height="44" rx="10"/><text x="197" y="657" class="t-b mid">etcd</text>
+            <circle class="badge" cx="246" cy="632" r="13"/><text class="badge-t" x="246" y="636">19</text>
+          </a>
+          <a href="real-systems/4-news-feed.html" data-page="news-feed" aria-label="Lesson 20: News feed.">
+            <rect class="hit" x="264" y="626" width="114" height="54"/>
+            <rect class="box n-teal" x="264" y="630" width="110" height="44" rx="10"/><text x="319" y="657" class="t-b mid">feed</text>
+            <circle class="badge" cx="368" cy="632" r="13"/><text class="badge-t" x="368" y="636">20</text>
+          </a>
+          <a href="real-systems/5-notification-system.html" data-page="notification-system" aria-label="Lesson 21: Notification system.">
+            <rect class="hit" x="386" y="626" width="114" height="54"/>
+            <rect class="box n-amber" x="386" y="630" width="110" height="44" rx="10"/><text x="441" y="657" class="t-b mid">pushes</text>
+            <circle class="badge" cx="490" cy="632" r="13"/><text class="badge-t" x="490" y="636">21</text>
+          </a>
+          <a href="real-systems/6-payments.html" data-page="payments" aria-label="Lesson 22: Payments.">
+            <rect class="hit" x="508" y="626" width="114" height="54"/>
+            <rect class="box n-green" x="508" y="630" width="110" height="44" rx="10"/><text x="563" y="657" class="t-b mid">ledger</text>
+            <circle class="badge" cx="612" cy="632" r="13"/><text class="badge-t" x="612" y="636">22</text>
+          </a>
+          <a href="real-systems/7-nearby-search.html" data-page="nearby-search" aria-label="Lesson 23: Nearby search.">
+            <rect class="hit" x="630" y="626" width="114" height="54"/>
+            <rect class="box n-red" x="630" y="630" width="110" height="44" rx="10"/><text x="685" y="657" class="t-b mid">near me</text>
+            <circle class="badge" cx="734" cy="632" r="13"/><text class="badge-t" x="734" y="636">23</text>
+          </a>
         </svg>
       </div>
       <div class="map-cap"><span>Crumb at the end of the course. Each numbered part links to the lesson where it was built.</span><span id="progress-note"></span></div>
@@ -269,6 +300,12 @@
         <li><a href="patterns/2-observability.html" data-page="observability"><span class="num">15</span><div><span class="part">Patterns</span><h3>Observability and SLOs</h3><p class="crisis">"Slow for some people", and 214 alerts a week nobody reads.</p><p class="topics">Metrics, logs, traces, SLOs, error budgets, burn-rate alerts</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
         <li><a href="real-systems/2-url-shortener.html" data-page="url-shortener"><span class="num">16</span><div><span class="part">Real systems</span><h3>Designing a URL shortener</h3><p class="crisis">10,000 laminated menus with QR codes that must work for a decade.</p><p class="topics">Base62, ID generation, 301 vs 302, edge caching, abuse</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
         <li><a href="real-systems/3-chat-system.html" data-page="chat-system"><span class="num">17</span><div><span class="part">Real systems</span><h3>Designing a chat system</h3><p class="crisis">"Chat can't be that hard, we use one every day."</p><p class="topics">Gateways, ordering, receipts, offline sync, groups, presence</p></div><span class="meta">35 min<span class="status"></span></span></a></li>
+        <li><a href="databases/4-search-and-indexing.html" data-page="search-indexing"><span class="num">18</span><div><span class="part">Databases</span><h3>Search and indexing</h3><p class="crisis">"chiken curry" returns nothing, slowly.</p><p class="topics">Inverted indexes, analysers, BM25, fuzzy matching, CDC to the index</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="databases/5-consensus.html" data-page="consensus"><span class="num">19</span><div><span class="part">Databases</span><h3>Consensus and leader election</h3><p class="crisis">Two schedulers both think they're in charge, and creators get paid twice.</p><p class="topics">Majorities, Raft, leases, fencing tokens, where consensus belongs</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="real-systems/4-news-feed.html" data-page="news-feed"><span class="num">20</span><div><span class="part">Real systems</span><h3>Designing a news feed</h3><p class="crisis">A chef with 2 million followers posts six times a day.</p><p class="topics">Fan-out on write vs read, the hybrid, timelines, hydration, cursors</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="real-systems/5-notification-system.html" data-page="notification-system"><span class="num">21</span><div><span class="part">Real systems</span><h3>Designing a notification system</h3><p class="crisis">Fourteen pushes in an hour, three of them at 3 a.m.</p><p class="topics">One pipeline, preferences, dedupe, caps, quiet hours, priority queues</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="real-systems/6-payments.html" data-page="payments"><span class="num">22</span><div><span class="part">Real systems</span><h3>Designing payments</h3><p class="crisis">The books are $1,312 out, and nobody can say why.</p><p class="topics">Integer money, idempotency, webhooks, double-entry ledger, reconciliation</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
+        <li><a href="real-systems/7-nearby-search.html" data-page="nearby-search"><span class="num">23</span><div><span class="part">Real systems</span><h3>Designing nearby search</h3><p class="crisis">50,000 food trucks that won't stand still.</p><p class="topics">Geohashes, quadtrees, S2 and H3, PostGIS, moving objects</p></div><span class="meta">30 min<span class="status"></span></span></a></li>
         <li><a href="reference/interview-playbook.html" data-page="interview-playbook"><span class="num">∑</span><div><span class="part">Reference</span><h3>The interview playbook</h3><p class="crisis">The whole course on one page, for the week before an interview.</p><p class="topics">Time plan, estimation calculator, numbers to know, practice questions</p></div><span class="meta">15 min<span class="status"></span></span></a></li>
       </ol>
     </section>
@@ -289,12 +326,12 @@
       <h2 class="sec" id="soon-title">Being written</h2>
       <p class="sec-intro">Crumb isn't done breaking. These are next, roughly in this order.</p>
       <ul class="soon">
-        <li>Search and indexing<span>Inverted indexes, relevance, keeping search in sync</span></li>
-        <li>Consensus in depth<span>Raft step by step, leader election, leases</span></li>
-        <li>Designing a news feed<span>Fan-out on write vs read, celebrity accounts</span></li>
-        <li>Designing a notification system<span>Channels, preferences, deduplication, quiet hours</span></li>
-        <li>Payments and idempotency<span>Ledgers, double-entry, reconciliation</span></li>
-        <li>Designing nearby search<span>Geohashes, quadtrees, location updates at scale</span></li>
+        <li>Designing collaborative editing<span>Google Docs-style: operational transforms vs CRDTs</span></li>
+        <li>Designing a video pipeline<span>Upload, transcode, package, deliver</span></li>
+        <li>Distributed transactions<span>Two-phase commit, sagas, and when to avoid both</span></li>
+        <li>Batch and stream processing<span>Data lakes, warehouses, Spark, Flink</span></li>
+        <li>Designing a web crawler<span>Politeness, deduplication, frontier queues</span></li>
+        <li>Multi-region active-active<span>Conflict resolution and failover between regions</span></li>
       </ul>
     </section>
   </div>
@@ -323,7 +360,7 @@
       status.textContent = q && q.total ? `quiz ${q.right}/${q.total}` : 'read';
     }
   });
-  const order = ['prerequisites', 'storage', 'scalability', 'protocols', 'load-balancing', 'latency-throughput', 'fault-tolerance', 'cap-theorem', 'consistent-hashing', 'video-recommendation', 'caching', 'replication-sharding', 'queues-streams', 'dns-cdn', 'rate-limiting', 'observability', 'url-shortener', 'chat-system'];
+  const order = ['prerequisites', 'storage', 'scalability', 'protocols', 'load-balancing', 'latency-throughput', 'fault-tolerance', 'cap-theorem', 'consistent-hashing', 'video-recommendation', 'caching', 'replication-sharding', 'queues-streams', 'dns-cdn', 'rate-limiting', 'observability', 'url-shortener', 'chat-system', 'search-indexing', 'consensus', 'news-feed', 'notification-system', 'payments', 'nearby-search'];
   const done = order.filter(p => visited.includes(p)).length;
   const note = document.getElementById('progress-note');
   if (done) {
